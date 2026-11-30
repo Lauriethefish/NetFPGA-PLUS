@@ -33,6 +33,7 @@ package inter_structs;
 
   // Used for checksum calculation
   // Full size: 20 bytes.
+  (* unused *)
   typedef struct packed {
     logic [31:0] src_addr;
     logic [31:0] dst_addr;

@@ -7,7 +7,7 @@
             ]
         }
     ],
-    "flags": "-DSIMULATION=1 --timescale 1ns/1ps -Wno-width-expand -Wno-port-width-expand -Wno-arith-op-mismatch -Wwidth-trunc -Wport-width-trunc -Wsign-conversion -v hw/projects/quic_encrypt/.slang/stubs/external_modules.sv",
+    "flags": "-DSIMULATION=1 --timescale 1ns/1ps -Wno-width-expand -Wno-port-width-expand -Wno-arith-op-mismatch -Wno-empty-output-connection -Wwidth-trunc -Wport-width-trunc -Wsign-conversion -v hw/projects/quic_encrypt/.slang/stubs/external_modules.sv",
     "build": "hw/projects/quic_encrypt/.slang/quic_encrypt.f",
     "buildRelativePaths": true
 }

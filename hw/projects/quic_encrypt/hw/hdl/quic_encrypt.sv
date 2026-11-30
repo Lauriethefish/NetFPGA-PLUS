@@ -5,7 +5,8 @@
 module quic_encrypt #(
     parameter C_AXIS_DATA_WIDTH = 512,
     parameter C_AXIS_TUSER_WIDTH = 128,
-    parameter NUM_MODULES=4
+    parameter NUM_MODULES=4,
+    parameter DECRYPT=0
 ) (
     input axis_aclk,
     input axis_resetn,
@@ -51,7 +52,7 @@ module quic_encrypt #(
     generate
         wire [NUM_MODULES:0][7:0] lowest_tready_tmp;
         assign lowest_tready_tmp[NUM_MODULES] = 8'hff;
-        for(genvar i = NUM_MODULES-1; i >= 0; i--) begin
+        for(genvar i = NUM_MODULES-1; i >= 0; i--) begin : find_next_input_mod
             assign lowest_tready_tmp[i] = 
                 (encry_axis_s_tready[i] && i != input_module) ? i : lowest_tready_tmp[i+1];
         end
@@ -63,7 +64,7 @@ module quic_encrypt #(
     generate
         wire [NUM_MODULES:0][7:0] matching_tmp;
         assign matching_tmp[NUM_MODULES] = 8'hff;
-        for(genvar i = NUM_MODULES-1; i >= 0; i--) begin
+        for(genvar i = NUM_MODULES-1; i >= 0; i--) begin : find_next_output_mod
             assign matching_tmp[i] = (encry_axis_m_tuser[i][23:16] == 8'(output_packet_number + 1)) && encry_axis_m_tvalid[i]
             && i != output_module
                 ? i : matching_tmp[i+1];
@@ -102,7 +103,7 @@ module quic_encrypt #(
         end
     end
     generate
-        for(genvar i = 0; i < NUM_MODULES; i++) begin
+        for(genvar i = 0; i < NUM_MODULES; i++) begin : encrypt_mod
             quic_encrypt_single #(
                 .C_AXIS_DATA_WIDTH (C_AXIS_DATA_WIDTH),
                 .C_AXIS_TUSER_WIDTH(C_AXIS_TUSER_WIDTH)

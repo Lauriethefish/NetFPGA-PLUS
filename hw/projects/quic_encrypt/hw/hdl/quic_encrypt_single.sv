@@ -120,7 +120,10 @@ module quic_encrypt_single #(
        .injectsbiterr    (1'b0),
        .injectdbiterr    (1'b0),
        .sbiterr          (),
-       .dbiterr          ()
+       .dbiterr          (),
+       .almost_empty     (),
+       .almost_full      (),
+       .wr_ack           ()
     );
 
     always_ff @(posedge axis_aclk) begin
@@ -235,6 +238,9 @@ module quic_encrypt_single #(
        .injectsbiterr    (1'b0),
        .injectdbiterr    (1'b0),
        .sbiterr          (),
-       .dbiterr          ()
+       .dbiterr          (),
+       .almost_empty     (),
+       .almost_full      (),
+       .wr_ack           ()
     );
 endmodule

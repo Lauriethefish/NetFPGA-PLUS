@@ -3,9 +3,7 @@
 `define C_M_AXIS_TUSER_WIDTH 128
 `define C_S_AXIS_TUSER_WIDTH 128
 
-// TODO: Doesn't check whether the packet is actually IPv4.
-// TODO: Should ideally be done by some earlier stage that checks all the traffic
-// is valid for our offloading.
+(* unused *)
 module ip_header_calc
 (
     // Global clock/reset

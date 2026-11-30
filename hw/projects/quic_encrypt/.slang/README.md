@@ -31,8 +31,10 @@ The build list includes all five RTL files in `hw/hdl` plus the shared header
 package and checksum helper. A default `1ns/1ps` timescale covers shared RTL
 without a timescale declaration.
 
-Both server configurations suppress `width-expand`, `port-width-expand`, and
-`arith-op-mismatch`. Implicit widening and arithmetic between different-width
+Both server configurations suppress `width-expand`, `port-width-expand`,
+`arith-op-mismatch`, and `empty-output-connection`. Explicitly unused outputs
+such as `.overflow()` are allowed; omitted-port warnings remain enabled.
+Implicit widening and arithmetic between different-width
 operands are allowed; `width-trunc` and `port-width-trunc` remain enabled, as do
 sign-conversion warnings. Slang's arithmetic mismatch category also covers
 signed/unsigned mixtures, so check signedness explicitly when mixing operands.

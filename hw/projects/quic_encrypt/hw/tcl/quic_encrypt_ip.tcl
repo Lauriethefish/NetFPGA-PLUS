@@ -136,6 +136,11 @@ set_property version 			${ip_version} [ipx::current_core]
 set_property display_name 		${ip_display_name} [ipx::current_core]
 set_property description 		${ip_description} [ipx::current_core]
 
+# Auto Generate Parameters
+ipx::remove_all_hdl_parameter [ipx::current_core]
+ipx::add_model_parameters_from_hdl [ipx::current_core] -top_level_hdl_file $top_module_file -top_module_name $top_module_name
+ipx::infer_user_parameters [ipx::current_core]
+
 # Write IP Core xml to File system
 ipx::check_integrity [ipx::current_core]
 write_peripheral [ipx::current_core]

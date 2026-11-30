@@ -4,8 +4,9 @@
 
 // Carries out QUIC payload protection on a packet, using AES-GCM AEAD
 module quic_payload_protect #(
-    parameter C_AXIS_DATA_WIDTH = 512,
-    parameter C_AXIS_TUSER_WIDTH = 128
+    parameter unsigned C_AXIS_DATA_WIDTH = 512,
+    parameter unsigned C_AXIS_TUSER_WIDTH = 128,
+    parameter DECRYPT=0
 ) (
     input axis_aclk,
     input axis_resetn,
@@ -26,7 +27,6 @@ module quic_payload_protect #(
 );
     import inter_structs::*;
 
-    localparam unsigned ETHER_MTU = 1500;
     localparam unsigned AES_BLOCK_SIZE=128;
 
     // Lengths of crypto parameters in bytes.
@@ -164,7 +164,7 @@ module quic_payload_protect #(
     reg [OUTPUT_BUF_SIZE/8-1:0] m_axis_tkeep_buf;
     wire [OUTPUT_BUF_SIZE-1:0] m_axis_tkeep_buf_expanded;
     generate
-        for(genvar i = 0; i < OUTPUT_BUF_SIZE/8; i++) begin
+        for(genvar i = 0; i < OUTPUT_BUF_SIZE/8; i++) begin : expand_m_axis_tkeep
            assign m_axis_tkeep_buf_expanded[i*8+7:i*8] = {8{m_axis_tkeep_buf[i]}};
         end
     endgenerate
@@ -190,7 +190,7 @@ module quic_payload_protect #(
     wire [AES_BLOCK_SIZE-1:0] next_out_block_tdata_reordered = {<<8{next_out_block_tdata}};
     wire [AES_BLOCK_SIZE/8-1:0] next_out_block_tkeep_reordered = {<<1{next_out_block_tkeep}};
 
-    wire [7:0] next_out_block_data_amt = $countones(next_out_block_tkeep);
+    wire [7:0] next_out_block_data_amt = unsigned'(8'($countones(next_out_block_tkeep)));
 
     always_ff @(posedge axis_aclk) begin
         if(!axis_resetn || end_of_packet) begin
@@ -214,7 +214,7 @@ module quic_payload_protect #(
                 m_axis_tdata_buf <= 
                     got_first_transfer_of_headers ?
                         // Second transfer is part of the QUIC headers, leave these unchanged
-                        (headers_buf | s_axis_tdata << C_AXIS_DATA_WIDTH)
+                        (headers_buf | (MAX_ALL_QUIC_HEADERS_LEN*8)'(s_axis_tdata << C_AXIS_DATA_WIDTH))
                         : s_axis_tdata_updated_headers;
 
                 if(is_last_header_transfer) begin
@@ -226,14 +226,14 @@ module quic_payload_protect #(
             else if(m_axis_tvalid) begin
                 // Shift out old data and insert new data, if there is any
                 m_axis_tdata_buf <= (m_axis_tdata_buf >> C_AXIS_DATA_WIDTH)
-                    | (next_out_block_tdata_reordered << (m_axis_tdata_data_amt*8-C_AXIS_DATA_WIDTH));
+                    | OUTPUT_BUF_SIZE'(next_out_block_tdata_reordered << (m_axis_tdata_data_amt*8-C_AXIS_DATA_WIDTH));
                 m_axis_tkeep_buf <= (m_axis_tkeep_buf >> C_AXIS_DATA_WIDTH/8)
-                    | (next_out_block_tkeep_reordered << (m_axis_tdata_data_amt-C_AXIS_DATA_WIDTH/8));
-                m_axis_tdata_data_amt <= (m_axis_tdata_data_amt > C_AXIS_DATA_WIDTH/8 ? (m_axis_tdata_data_amt - C_AXIS_DATA_WIDTH/8)
+                    | (OUTPUT_BUF_SIZE/8)'(next_out_block_tkeep_reordered << (m_axis_tdata_data_amt-C_AXIS_DATA_WIDTH/8));
+                m_axis_tdata_data_amt <= 8'(m_axis_tdata_data_amt > C_AXIS_DATA_WIDTH/8 ? (m_axis_tdata_data_amt - C_AXIS_DATA_WIDTH/8)
                     : 0) + next_out_block_data_amt;
             end else begin
-                m_axis_tdata_buf <= m_axis_tdata_buf | (next_out_block_tdata_reordered << m_axis_tdata_data_amt*8);
-                m_axis_tkeep_buf <= m_axis_tkeep_buf | (next_out_block_tkeep_reordered << m_axis_tdata_data_amt);
+                m_axis_tdata_buf <= m_axis_tdata_buf | OUTPUT_BUF_SIZE'(next_out_block_tdata_reordered << m_axis_tdata_data_amt*8);
+                m_axis_tkeep_buf <= m_axis_tkeep_buf | (OUTPUT_BUF_SIZE/8)'(next_out_block_tkeep_reordered << m_axis_tdata_data_amt);
                 m_axis_tdata_data_amt <= m_axis_tdata_data_amt + next_out_block_data_amt;
             end
         end
@@ -263,7 +263,7 @@ module quic_payload_protect #(
                         packet_buf <= s_axis_tdata >> header_data_left*8;
                         packet_buf_keep <= s_axis_tkeep >> header_data_left;
                         packet_buf_amt_valid <= 8'(C_AXIS_DATA_WIDTH/8) - header_data_left;
-                        headers_keep <= (1 << true_header_len - PRE_QUIC_HEADERS_LEN) - 1;
+                        headers_keep <= (1 << (true_header_len - PRE_QUIC_HEADERS_LEN)) - 1;
                     end
                     // Extract packet size from tuser.
                     if(!got_first_transfer_of_headers) begin
@@ -273,7 +273,7 @@ module quic_payload_protect #(
 
                     // Erase non-QUIC headers: these aren't used in the associated data.
                     headers_buf <= got_first_transfer_of_headers ?
-                        (headers_buf | s_axis_tdata << PRE_QUIC_HEADERS_LEN*8)
+                        (headers_buf | (MAX_ALL_QUIC_HEADERS_LEN*8)'(s_axis_tdata << PRE_QUIC_HEADERS_LEN*8))
                         : (s_axis_tdata >> PRE_QUIC_HEADERS_LEN*8);
 
                     got_first_transfer_of_headers <= 1'b1;
@@ -282,14 +282,14 @@ module quic_payload_protect #(
                     // TODO: These ORs aren't really correct
                     packet_buf <=
                         (packet_buf >> (packet_buf_take_block*AES_BLOCK_SIZE))
-                        | (s_axis_tdata << (packet_buf_amt_valid*8 - (packet_buf_take_block*AES_BLOCK_SIZE)));
+                        | PACKET_BUF_SIZE_BITS'(s_axis_tdata << (packet_buf_amt_valid*8 - (packet_buf_take_block*AES_BLOCK_SIZE)));
 
                     packet_buf_keep <= (packet_buf_keep
                         >> (packet_buf_take_block*(AES_BLOCK_SIZE/8)))
-                        | (s_axis_tkeep << (packet_buf_amt_valid - (packet_buf_take_block*(AES_BLOCK_SIZE/8))));
+                        | (PACKET_BUF_SIZE_BITS/8)'(s_axis_tkeep << (packet_buf_amt_valid - (packet_buf_take_block*(AES_BLOCK_SIZE/8))));
 
                     packet_buf_amt_valid <= packet_buf_amt_valid
-                        + 8'($countones(s_axis_tkeep)) - packet_buf_take_block*(AES_BLOCK_SIZE/8);
+                        + unsigned'(8'($countones(s_axis_tkeep))) - packet_buf_take_block*(AES_BLOCK_SIZE/8);
                 end
             end else if(packet_buf_take_block) begin
                 // Still allow data to be taken from buffer if no more coming in.
@@ -306,11 +306,9 @@ module quic_payload_protect #(
         end
     end
 
-    
-
 
     // Compute cryptographic parameters
-    wire [12*8-1:0] nonce = packet_protection_iv ^ packet_number;
+    wire [12*8-1:0] nonce = packet_protection_iv ^ (NONCE_LENGTH*8)'(packet_number);
     // key is constant
 
     wire aes_gcm_ready;
@@ -327,12 +325,11 @@ module quic_payload_protect #(
     wire [AES_BLOCK_SIZE-1:0] gcm_data_out_keep_expanded;
 
     generate
-        for(genvar i = 0; i < AES_BLOCK_SIZE/8; i++) begin
+        for(genvar i = 0; i < AES_BLOCK_SIZE/8; i++) begin : expand_gcm_data_out_tkeep
            assign gcm_data_out_keep_expanded[i*8+7:i*8] = {8{gcm_data_out_keep[i]}};
         end
     endgenerate
 
-    wire gcm_data_out_val;
     wire gcm_tag_out_val;
 
     assign next_out_block_tdata = gcm_tag_out_val ? gcm_tag_out :
@@ -389,25 +386,27 @@ module quic_payload_protect #(
     top_aes_gcm aes_gcm (
         .rst_i(!axis_resetn || (state == RESETTING)),
         .clk_i(axis_aclk),
+        .aes_gcm_mode_i('0), // Already set by fact this IP is configured for encryption.
         .aes_gcm_enc_dec_i(0), // Encryption mode
         .aes_gcm_pipe_reset_i(0), // Set in between packets.
         .aes_gcm_key_word_val_i((state == KEY_LOAD) * 4'b0100),
-        .aes_gcm_key_word_i({key, 128'b0}), /* TODO introduce state as to whether loading key currently */
+        .aes_gcm_key_word_i({key, 128'b0}),
         .aes_gcm_iv_val_i(state == IV_LOAD),
-        .aes_gcm_iv_i(nonce), /* TODO: as above but for nonce */
+        .aes_gcm_iv_i(nonce),
         .aes_gcm_icb_start_cnt_i(state == POST_IV_LOAD),
-        .aes_gcm_icb_stop_cnt_i(1'b0), // TODO: work out when need to assert this
+        .aes_gcm_icb_stop_cnt_i(1'b0),
         .aes_gcm_ghash_pkt_val_i(state == ADATA_LOAD || state == CONTENTS_LOAD),
         .aes_gcm_ghash_aad_bval_i(aes_gcm_aad_in_v*(state == ADATA_LOAD)),
         .aes_gcm_ghash_aad_i(aes_gcm_aad_in),
         .aes_gcm_data_in_bval_i(data_in_bval_tkeep*packet_buf_take_block),
         .aes_gcm_data_in_i(aes_gcm_data_in),
         .aes_gcm_ready_o(aes_gcm_ready),
-        .aes_gcm_data_out_val_o(gcm_data_out_val),
+        .aes_gcm_data_out_val_o(),
         .aes_gcm_data_out_bval_o(gcm_data_out_keep),
         .aes_gcm_data_out_o(gcm_data_out),
         .aes_gcm_ghash_tag_val_o(gcm_tag_out_val),
         .aes_gcm_ghash_tag_o(gcm_tag_out),
-        .aes_gcm_icb_cnt_overflow_o() // TODO: need to connect this? probably not.
+        // Counter will never overflow in the length of one Ethernet packet.
+        .aes_gcm_icb_cnt_overflow_o()
     );
 endmodule
