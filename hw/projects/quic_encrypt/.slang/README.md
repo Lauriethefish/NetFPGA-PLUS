@@ -17,10 +17,27 @@ Use **slang: Restart Language Server**
 after changing that path, and **slang: Show Output** to inspect server messages.
 
 Slang analyzes SystemVerilog, so `stubs/external_modules.sv` supplies only the
-interfaces of the VHDL AES-GCM core and the two generated simulation IPs. This
+interfaces of the VHDL AES-GCM core, the two generated simulation IPs, both
+generated AXI-stream clock converters, and the Xilinx `BUFGCE_DIV`,
+`xpm_cdc_sync_rst`, and `xpm_fifo_sync` primitives/macros. This
 enables port-name and width checking, but does not analyze their implementations.
+The Xilinx declarations follow the [Vivado 2023.2 UltraScale library guide](https://docs.amd.com/r/2023.2-English/ug974-vivado-ultrascale-libraries/XPM_FIFO_SYNC).
 Keep the declarations in sync if those interfaces change. They are referenced
 only by the editor configuration; never add them to Vivado source lists.
+Unused ports and parameters, and undriven outputs, are suppressed only inside
+these interface-only declarations.
+
+The build list includes all five RTL files in `hw/hdl` plus the shared header
+package and checksum helper. A default `1ns/1ps` timescale covers shared RTL
+without a timescale declaration.
+
+Both server configurations suppress `width-expand`, `port-width-expand`, and
+`arith-op-mismatch`. Implicit widening and arithmetic between different-width
+operands are allowed; `width-trunc` and `port-width-trunc` remain enabled, as do
+sign-conversion warnings. Slang's arithmetic mismatch category also covers
+signed/unsigned mixtures, so check signedness explicitly when mixing operands.
+Explicit size casts express intentional truncation and are not generally warned
+about by Slang.
 
 The workspace does not hide diagnostics in unfinished RTL. Installation does not
 require changing `quic_encrypt.sv`, the Vivado scripts, or any other project's
