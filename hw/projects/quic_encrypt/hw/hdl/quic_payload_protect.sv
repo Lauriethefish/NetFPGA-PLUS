@@ -98,8 +98,8 @@ module quic_payload_protect #(
 
     reg is_tag_valid;
     reg was_tag_checked;
-    assign m_axis_tuser = (is_first_output_transfer ? {tuser_packet_number, tuser_packet_size} : '0)
-        | (is_tag_valid << 24);
+    assign m_axis_tuser = C_AXIS_TUSER_WIDTH'(is_first_output_transfer ? {tuser_packet_number, tuser_packet_size} : '0)
+        | C_AXIS_TUSER_WIDTH'(is_tag_valid << 24);
 
     reg got_first_transfer_of_headers;
     reg [MAX_ALL_QUIC_HEADERS_LEN*8-1:0] headers_buf;
