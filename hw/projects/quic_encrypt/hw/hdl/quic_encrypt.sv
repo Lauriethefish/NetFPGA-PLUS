@@ -5,8 +5,8 @@
 module quic_encrypt #(
     parameter C_AXIS_DATA_WIDTH = 512,
     parameter C_AXIS_TUSER_WIDTH = 128,
-    parameter NUM_MODULES=4,
-    parameter DECRYPT=0
+    parameter NUM_MODULES=2,
+    parameter DECRYPT=1
 ) (
     input axis_aclk,
     input axis_resetn,
@@ -106,7 +106,8 @@ module quic_encrypt #(
         for(genvar i = 0; i < NUM_MODULES; i++) begin : encrypt_mod
             quic_encrypt_single #(
                 .C_AXIS_DATA_WIDTH (C_AXIS_DATA_WIDTH),
-                .C_AXIS_TUSER_WIDTH(C_AXIS_TUSER_WIDTH)
+                .C_AXIS_TUSER_WIDTH(C_AXIS_TUSER_WIDTH),
+                .DECRYPT(DECRYPT)
             ) quic_encrypt_single (
                 .axis_aclk    (axis_aclk),
                 .axis_resetn  (axis_resetn),

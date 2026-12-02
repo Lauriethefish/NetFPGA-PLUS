@@ -3,7 +3,8 @@
 
 module quic_encrypt_single #(
     parameter C_AXIS_DATA_WIDTH = 512,
-    parameter C_AXIS_TUSER_WIDTH = 128
+    parameter C_AXIS_TUSER_WIDTH = 128,
+    parameter DECRYPT = 0
 ) (
     input axis_aclk,
     input axis_resetn,
@@ -17,6 +18,9 @@ module quic_encrypt_single #(
 
     output [C_AXIS_DATA_WIDTH-1:0] m_axis_tdata,
     output [C_AXIS_DATA_WIDTH/8-1:0] m_axis_tkeep,
+    // This crypto module voids packets whose AEAD tags do not match.
+    // If a packet is voided, m_axis_tuser is set up correctly with that packet's
+    // number, but bit 24 is set in addition, and no data is communicated.
     output [C_AXIS_TUSER_WIDTH-1:0] m_axis_tuser,
     output m_axis_tvalid,
     input m_axis_tready,
@@ -164,7 +168,8 @@ module quic_encrypt_single #(
 
     quic_payload_protect #(
         .C_AXIS_DATA_WIDTH (C_AXIS_DATA_WIDTH),
-        .C_AXIS_TUSER_WIDTH(C_AXIS_TUSER_WIDTH)
+        .C_AXIS_TUSER_WIDTH(C_AXIS_TUSER_WIDTH),
+        .DECRYPT(DECRYPT)
      ) quic_payload_protect (
         .axis_aclk         (aead_clk),
         .axis_resetn       (aead_resetn),
@@ -202,13 +207,79 @@ module quic_encrypt_single #(
         .m_axis_tlast  (out_buf_tlast)
     );
 
-    assign m_axis_tvalid = ~out_fifo_empty;
+    wire out_buf_tag_match = out_buf_tuser[24];
+
     // Output buffer is twice as long, to incorporate one packet and the next
     // packet which is currently being AES encrypted.
     // If we only have space for one packet, we can't empty the input buffer
     // until the output buffer is completely empty (because the AES has no
     // backpressure), and the output buffer may not be emptied for a while,
     // because packets are read strictly in order from each encryption IP.
+
+    // Use a shift register to track the `out_buf_tag_match` values that come
+    // out of the payload protection IP.
+    reg [7:0] tag_match_values_amt;
+    reg [FIFO_DEPTH*2-1:0] tag_match_values_bits;
+
+    reg output_is_new_packet;
+    reg allowing_current_packet;
+    reg voiding_current_packet;
+
+    wire out_fifo_rd_en = (m_axis_tvalid && m_axis_tready) || (voiding_current_packet
+        && !output_is_new_packet);
+    assign m_axis_tvalid = ~out_fifo_empty && (allowing_current_packet
+        // Allow the first transfer of a voided packet, in order to indicate
+        // the void.
+        || (voiding_current_packet && output_is_new_packet));
+
+    // Attempt to check the tag match when coming to the end of the
+    // previous packet, or alternatively when the current transfer is one
+    // for a new packet, and we haven't checked the tag match already.
+    // This may happen if the tag match value isn't available upon the first
+    // transfer (common: the tag match is only known at the end of decryption)
+    wire take_tag_match_value = (m_axis_tlast || output_is_new_packet) &&
+        !allowing_current_packet &&
+        !voiding_current_packet && tag_match_values_amt > 0;
+
+    always_ff @(posedge axis_aclk) begin
+        if(!axis_resetn) begin
+            tag_match_values_amt <= '0;
+            tag_match_values_bits <= '0;
+
+            output_is_new_packet <= 1'b1;
+            allowing_current_packet <= '0;
+            voiding_current_packet <= '0;
+        end else begin
+            // If have a tag match value for the next packet, take it.
+            if(take_tag_match_value) begin
+                allowing_current_packet <= tag_match_values_bits[0];
+                voiding_current_packet <= ~tag_match_values_bits[0];
+            end else if(out_fifo_rd_en && m_axis_tlast) begin
+                // Clear the allow/void status for the next packet no matter what
+                allowing_current_packet <= '0;
+                voiding_current_packet <= '0;
+            end
+
+            if(out_fifo_rd_en) begin
+                output_is_new_packet <= m_axis_tlast;
+            end
+
+            tag_match_values_bits <= 
+                ((tag_match_values_bits |
+                    ((out_buf_tag_match && out_buf_tvalid && out_buf_tlast) << tag_match_values_amt))
+                    >> 1*take_tag_match_value);
+            tag_match_values_amt <= tag_match_values_amt + 1*(out_buf_tlast && out_buf_tvalid)  - 1*take_tag_match_value;
+        end
+    end
+
+    wire [C_AXIS_DATA_WIDTH/8-1:0] output_fifo_tkeep;
+    wire [C_AXIS_TUSER_WIDTH-1:0] output_fifo_tuser;
+    assign m_axis_tuser = {voiding_current_packet ? 1'b1 : 1'b0, output_fifo_tuser[23:0]};
+    assign m_axis_tkeep = voiding_current_packet ? '0 : output_fifo_tkeep;
+
+    // For decryption, track when the next transfer is the first one of a packet.
+    // Track whether we have heard the next packet is valid.
+    // If we have heard it is invalid, then void the packet.
     xpm_fifo_sync # (
        .FIFO_WRITE_DEPTH    (FIFO_DEPTH*2),
        .WRITE_DATA_WIDTH    (C_AXIS_DATA_WIDTH+C_AXIS_DATA_WIDTH/8+C_AXIS_TUSER_WIDTH+1),
@@ -227,8 +298,8 @@ module quic_encrypt_single #(
        .wr_data_count    (),
        .overflow         (),
        .wr_rst_busy      (),
-       .rd_en            (m_axis_tvalid && m_axis_tready),
-       .dout             ({m_axis_tdata, m_axis_tkeep, m_axis_tuser, m_axis_tlast}),
+       .rd_en            (out_fifo_rd_en),
+       .dout             ({m_axis_tdata, output_fifo_tkeep, output_fifo_tuser, m_axis_tlast}),
        .data_valid       (),
        .empty            (out_fifo_empty),
        .prog_empty       (),

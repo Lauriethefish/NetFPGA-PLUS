@@ -32,3 +32,4 @@ Library for NetFPGA simulation and hardware testing
 from .NFTestLib import *
 from .NFTestHeader import scapy
 from .PacketLib import *
+from .SimConfig import nftest_set_sim_parameters

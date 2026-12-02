@@ -56,8 +56,9 @@ def protect_quic_payload(packet, packet_no):
 
     print(f"Original payload:\n{format_16_byte_chunks(raw_payload)}")
     print(f"AEAD payload:\n{format_16_byte_chunks(aead_payload)}, length: {len(aead_payload)}")
-    return parent_layers / quic_headers / Raw(aead_payload)
-    
+    res = parent_layers / quic_headers / Raw(aead_payload)
+    print(f"RAW output packet:\n{format_16_byte_chunks(bytes(res))}")
+    return res
 mtu = 1500
 # Some other edge-case payload lengths to try
 # NB -1 is interpreted as maximum payload length according to MTU
@@ -66,7 +67,8 @@ extra_lengths = [0, 1, 2, 3, 4, 5, -1, -2, -3, -4, -5]
 
 # Generates the testcases for QUIC packet encryption
 # Expected packets will have a checksum of 0 unless checksum is set.
-def generate_testcases(pkts_sent, pkts_expected, checksum=False, num_random_lengths=800):
+def generate_testcases(pkts_sent, pkts_expected, checksum=False, num_random_lengths=800,
+    decryption=False):
     for i in range(0, num_random_lengths+len(extra_lengths)):
         random.seed(i)
         packet_no = random.randint(0, 2**32-1)
@@ -89,12 +91,19 @@ def generate_testcases(pkts_sent, pkts_expected, checksum=False, num_random_leng
         print(f"Pre protection: {pkt}")
 
         pkt_protected = protect_quic_payload(pkt, packet_no)
+        if decryption:
+            to_send = pkt_protected
+            to_expect = pkt
+        else:
+            to_send = pkt
+            to_expect = pkt_protected
+
         if not checksum:
-            pkt_protected[UDP].chksum = 0
-            pkt_protected[IP].chksum = 0
+            to_expect[UDP].chksum = 0
+            to_expect[IP].chksum = 0
         print(f"Post protection: {pkt_protected}")
 
-        pkt.time = ((1*(1e-8)) + (1e-6))
-        pkts_sent.append(pkt)
+        to_send.time = ((1*(1e-8)) + (1e-6))
+        pkts_sent.append(to_send)
         # Until encryption is implemented, expect the same packet back.
-        pkts_expected.append(pkt_protected)
+        pkts_expected.append(to_expect)

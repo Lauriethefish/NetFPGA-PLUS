@@ -1,7 +1,9 @@
 // Single-stream simulation harness, following udp_segmentation.
 `timescale 1ns / 1ps
 
-module top_sim (
+module top_sim #(
+    parameter DECRYPT = 0
+) (
     input axis_aclk,
     input axis_resetn
 );
@@ -14,7 +16,7 @@ module top_sim (
     wire [31:0] packet_count;
     wire barrier_req;
 
-    quic_encrypt dut (
+    quic_encrypt #(.DECRYPT(DECRYPT)) dut (
         .axis_aclk(axis_aclk),
         .axis_resetn(axis_resetn),
         .s_axis_tdata(axis_i_tdata),

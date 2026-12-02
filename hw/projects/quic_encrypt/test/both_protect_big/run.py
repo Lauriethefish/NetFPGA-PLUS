@@ -49,6 +49,7 @@ if isHW():
     raise SystemExit("quic_encrypt is a standalone simulation/IP project")
 
 nftest_init(sim_loop = [], hw_config = [])
+nftest_set_sim_parameters(DECRYPT=0)
 
 nftest_start()
 

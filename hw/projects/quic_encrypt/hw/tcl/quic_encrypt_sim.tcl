@@ -138,11 +138,35 @@ update_compile_order -fileset sim_1
 unset -nocomplain env(PYTHONPATH)
 unset -nocomplain env(PYTHONHOME)
 set env(PYTHONPATH) ".:$::env(NFPLUS_FOLDER)/tools/scripts/:$::env(NFPLUS_FOLDER)/tools/scripts/NFTest"
+# run.py is a child process: return elaboration settings through a file rather
+# than attempting to change the parent Vivado process's environment.
+set sim_parameters_file [file normalize "$::env(NF_DESIGN_DIR)/test/sim_parameters.sim"]
+set env(NFTEST_SIM_PARAMETERS) $sim_parameters_file
+# Never inherit an override from a previous test that used this working tree.
+file delete -force $sim_parameters_file
 set saved_dir [pwd]
 cd $::env(NF_DESIGN_DIR)/test
 set output [exec $::env(PYTHON_BNRY) $::env(NF_DESIGN_DIR)/test/${test_name}/run.py]
 cd $saved_dir
 puts $output
+
+# Parameters are configured by nftest_set_sim_parameters() in run.py. Treat
+# each line as data, not Tcl code, and apply overrides before elaboration.
+set sim_parameters [list]
+if {[file exists $sim_parameters_file]} {
+    set parameter_file [open $sim_parameters_file r]
+    set parameter_text [read $parameter_file]
+    close $parameter_file
+    foreach line [split $parameter_text "\n"] {
+        if {$line eq ""} { continue }
+        if {![regexp {^[A-Za-z_][A-Za-z0-9_$]*=-?[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?$} $line]} {
+            error "Invalid simulation parameter override: $line"
+        }
+        lappend sim_parameters $line
+    }
+}
+set_property generic $sim_parameters [get_filesets sim_1]
+puts "Simulation parameter overrides: $sim_parameters"
 
 launch_simulation -simset sim_1 -mode behavioral
 run 10000us

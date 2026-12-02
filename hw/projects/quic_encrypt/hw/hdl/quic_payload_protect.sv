@@ -6,7 +6,7 @@
 module quic_payload_protect #(
     parameter unsigned C_AXIS_DATA_WIDTH = 512,
     parameter unsigned C_AXIS_TUSER_WIDTH = 128,
-    parameter DECRYPT=0
+    parameter DECRYPT=1
 ) (
     input axis_aclk,
     input axis_resetn,
@@ -20,6 +20,10 @@ module quic_payload_protect #(
 
     output [C_AXIS_DATA_WIDTH-1:0] m_axis_tdata,
     output [C_AXIS_DATA_WIDTH/8-1:0] m_axis_tkeep,
+    // Bit 24 asserted when m_axis_tlast is high to indicate whether the decryption
+    // operation successfully verified the tag.
+    // Bits 23-16 (packet number for later reordering after muxing) preserved.
+    // Bits 15-0 set to full frame length after encryption/decryption.
     output [C_AXIS_TUSER_WIDTH-1:0] m_axis_tuser,
     output m_axis_tvalid,
     output m_axis_tlast
@@ -63,7 +67,7 @@ module quic_payload_protect #(
             ihl: pre_quic_headers.ipv4.ihl,
             dscp: pre_quic_headers.ipv4.dscp,
             ecn: pre_quic_headers.ipv4.ecn,
-            total_length: pre_quic_headers.ipv4.total_length + AES_BLOCK_SIZE/8,
+            total_length: pre_quic_headers.ipv4.total_length + (DECRYPT ? -AES_BLOCK_SIZE/8 : AES_BLOCK_SIZE/8),
             identification: pre_quic_headers.ipv4.identification,
             flags: pre_quic_headers.ipv4.flags,
             frag_offset: pre_quic_headers.ipv4.frag_offset,
@@ -76,7 +80,7 @@ module quic_payload_protect #(
         },
         src_port: pre_quic_headers.src_port,
         dst_port: pre_quic_headers.dst_port,
-        length: pre_quic_headers.length + AES_BLOCK_SIZE/8,
+        length: pre_quic_headers.length + (DECRYPT ? -AES_BLOCK_SIZE/8 : AES_BLOCK_SIZE/8),
         // Computed later
         checksum: '0
     };
@@ -92,7 +96,10 @@ module quic_payload_protect #(
     reg [7:0] tuser_packet_number;
     reg is_first_output_transfer;
 
-    assign m_axis_tuser = is_first_output_transfer ? {tuser_packet_number, tuser_packet_size} : '0;
+    reg is_tag_valid;
+    reg was_tag_checked;
+    assign m_axis_tuser = (is_first_output_transfer ? {tuser_packet_number, tuser_packet_size} : '0)
+        | (is_tag_valid << 24);
 
     reg got_first_transfer_of_headers;
     reg [MAX_ALL_QUIC_HEADERS_LEN*8-1:0] headers_buf;
@@ -132,8 +139,42 @@ module quic_payload_protect #(
     localparam PACKET_BUF_SIZE_BITS = C_AXIS_DATA_WIDTH + AES_BLOCK_SIZE;
     reg [PACKET_BUF_SIZE_BITS-1:0] packet_buf;
     reg [PACKET_BUF_SIZE_BITS/8-1:0] packet_buf_keep;
+
+    // Amount of remaining data we are expecting in the packet
+    reg [15:0] packet_buf_amt_rem;
     
     reg [7:0] packet_buf_amt_valid;
+    // Amount of data present in the packet buffer after the next transfer
+    // is loaded in.
+    wire [7:0] packet_buf_amt_valid_after_insertion = packet_buf_amt_valid
+                    + (s_axis_tready && s_axis_tvalid)*unsigned'(8'($countones(s_axis_tkeep)));
+
+    // DECRYPTION:
+    // Work out how many bytes of this transfer are part of the data and how
+    // many are part of the tag.
+    // Ensure tag bytes are not passed to the core.
+    
+    // If have 2 entire transfers, nothing is the tag.
+    // If have less than one transfer, the whole block is the tag.
+    // Otherwise compute how much is the tag.
+    wire [7:0] packet_buf_non_tag_bytes_left = 7'(packet_buf_amt_rem > 2*AES_BLOCK_SIZE/8 ? AES_BLOCK_SIZE/8 :
+        (packet_buf_amt_rem > AES_BLOCK_SIZE/8) ?
+        packet_buf_amt_rem - AES_BLOCK_SIZE/8 : 0);
+
+    wire [AES_BLOCK_SIZE/8-1:0] packet_buf_contents_tkeep_mask = DECRYPT ? 
+        (AES_BLOCK_SIZE/8)'((1 << packet_buf_non_tag_bytes_left) - 1)
+        : '1;
+
+    wire [AES_BLOCK_SIZE/8-1:0] packet_buf_contents_tkeep = packet_buf_contents_tkeep_mask &
+        packet_buf_keep[AES_BLOCK_SIZE/8-1:0];
+
+    // Buffer for the tag supplied within the packet.
+    // May span two transfers of data from the packet buffer (because payload
+    // is not guaranteed to be 16 byte aligned.)
+    reg [AES_BLOCK_SIZE-1:0] auth_tag_buf;
+    wire [AES_BLOCK_SIZE-1:0] auth_tag_buf_reordered = {<<8{auth_tag_buf}};
+    reg [7:0] auth_tag_buf_bytes_valid;
+
     typedef enum logic [3:0] {READING_HEADERS, KEY_LOAD, IV_LOAD, POST_IV_LOAD, PENDING, ADATA_LOAD,
     CONTENTS_LOAD, WAIT_OUTPUT_TAG, RESETTING} e_state;
     e_state state;
@@ -148,11 +189,11 @@ module quic_payload_protect #(
         && !got_last_transfer; // prevent next packet from entering until reset.
     
     // Take a block from the packet buffer if:
-    // - We are loading packet contents
     // - (There is a whole block to take)
     // - OR (We have received the whole packet data)
-    assign packet_buf_take_block = state == CONTENTS_LOAD &&
-        (packet_buf_amt_valid >= AES_BLOCK_SIZE/8 || got_last_transfer);
+    assign packet_buf_take_block =
+        (packet_buf_amt_valid >= AES_BLOCK_SIZE/8 || (got_last_transfer && packet_buf_amt_valid > 0))
+        && ((state == CONTENTS_LOAD) || (state == WAIT_OUTPUT_TAG));
 
     // OUTPUT BUFFERING
     // The output is provided in terms of 16 byte blocks
@@ -170,18 +211,22 @@ module quic_payload_protect #(
     endgenerate
 
     reg [7:0] m_axis_tdata_data_amt;
-    reg got_all_output_data;
-    // True if the current clock cycle will empty the output queue.
-    wire end_of_packet = got_all_output_data && (m_axis_tkeep_buf[C_AXIS_DATA_WIDTH/8] == 0);
+    reg [15:0] m_axis_tdata_bytes_left_to_send;
+
+    wire end_of_packet = (m_axis_tdata_data_amt > C_AXIS_DATA_WIDTH/8 ?
+        C_AXIS_DATA_WIDTH/8 : m_axis_tdata_data_amt) >= m_axis_tdata_bytes_left_to_send
+        && m_axis_tdata_bytes_left_to_send > 0;
+
 
     assign m_axis_tdata = m_axis_tdata_buf[C_AXIS_DATA_WIDTH-1:0];
     assign m_axis_tkeep = m_axis_tkeep_buf[C_AXIS_DATA_WIDTH/8-1:0];
-    // If got_all_output_data holds, then the final tag is buffered
-    // Therefore if we also have *no more data after this transfer*, then it is last. 
     assign m_axis_tlast = end_of_packet;
 
-    assign m_axis_tvalid = (m_axis_tdata_data_amt >= C_AXIS_DATA_WIDTH/8)
-        || (got_all_output_data && m_axis_tdata_data_amt > 0);
+    assign m_axis_tvalid = ((m_axis_tdata_data_amt >= C_AXIS_DATA_WIDTH/8)
+        || (m_axis_tlast && m_axis_tdata_data_amt > 0))
+        // In decryption mode, only allow the final transfer if the tag has
+        // been checked. Otherwise forbid the transfer.
+        && !(DECRYPT && m_axis_tlast && !was_tag_checked);
 
     // Output from the AES GCM IP
     wire [AES_BLOCK_SIZE-1:0] next_out_block_tdata;
@@ -193,11 +238,12 @@ module quic_payload_protect #(
     wire [7:0] next_out_block_data_amt = unsigned'(8'($countones(next_out_block_tkeep)));
 
     always_ff @(posedge axis_aclk) begin
-        if(!axis_resetn || end_of_packet) begin
+        if(!axis_resetn || state == RESETTING) begin
             m_axis_tdata_buf <= '0;
             m_axis_tkeep_buf <= '0;
             m_axis_tdata_data_amt <= '0;
             is_first_output_transfer <= 1'b1;
+            m_axis_tdata_bytes_left_to_send <= '0;
         end else begin
             if(m_axis_tvalid) begin
                 is_first_output_transfer <= 1'b0;
@@ -221,6 +267,14 @@ module quic_payload_protect #(
                     m_axis_tdata_data_amt <= true_header_len;
                     m_axis_tkeep_buf <= (1 << true_header_len) - 1;
                 end
+                
+                // Work out how much data needs to be sent before the packet
+                // is complete. This is the original length plus or minus a 16 byte tag.
+                if(!got_first_transfer_of_headers) begin
+                    m_axis_tdata_bytes_left_to_send <=
+                        s_axis_tuser[15:0]
+                        + (DECRYPT ? -AES_BLOCK_SIZE/8 : AES_BLOCK_SIZE/8);
+                end
             end
 
             else if(m_axis_tvalid) begin
@@ -231,6 +285,8 @@ module quic_payload_protect #(
                     | (OUTPUT_BUF_SIZE/8)'(next_out_block_tkeep_reordered << (m_axis_tdata_data_amt-C_AXIS_DATA_WIDTH/8));
                 m_axis_tdata_data_amt <= 8'(m_axis_tdata_data_amt > C_AXIS_DATA_WIDTH/8 ? (m_axis_tdata_data_amt - C_AXIS_DATA_WIDTH/8)
                     : 0) + next_out_block_data_amt;
+                m_axis_tdata_bytes_left_to_send <= m_axis_tdata_bytes_left_to_send < C_AXIS_DATA_WIDTH/8
+                    ? 0 : m_axis_tdata_bytes_left_to_send - C_AXIS_DATA_WIDTH/8;
             end else begin
                 m_axis_tdata_buf <= m_axis_tdata_buf | OUTPUT_BUF_SIZE'(next_out_block_tdata_reordered << m_axis_tdata_data_amt*8);
                 m_axis_tkeep_buf <= m_axis_tkeep_buf | (OUTPUT_BUF_SIZE/8)'(next_out_block_tkeep_reordered << m_axis_tdata_data_amt);
@@ -241,16 +297,19 @@ module quic_payload_protect #(
 
     // INPUT BUFFERING
     always_ff @(posedge axis_aclk) begin
-        if(!axis_resetn || end_of_packet) begin
+        if(!axis_resetn || state == RESETTING) begin
             headers_buf <= '0;
             headers_keep <= '0;
             got_first_transfer_of_headers <= '0;
             got_last_transfer <= '0;
             packet_buf <= '0;
+            packet_buf_amt_rem <= '0;
             packet_buf_amt_valid <= '0;
             packet_buf_keep <= '0;
             tuser_packet_size <= '0;
             tuser_packet_number <= '0;
+            auth_tag_buf <= '0;
+            auth_tag_buf_bytes_valid <= '0;
         end else begin
             if(s_axis_tready && s_axis_tvalid) begin
                 if(s_axis_tlast) begin
@@ -267,7 +326,8 @@ module quic_payload_protect #(
                     end
                     // Extract packet size from tuser.
                     if(!got_first_transfer_of_headers) begin
-                        tuser_packet_size <= s_axis_tuser[15:0] + AES_BLOCK_SIZE/8;
+                        tuser_packet_size <= s_axis_tuser[15:0] + (DECRYPT ? -AES_BLOCK_SIZE/8 : AES_BLOCK_SIZE/8);
+                        packet_buf_amt_rem <= s_axis_tuser[15:0] - 16'(true_header_len);
                         tuser_packet_number <= s_axis_tuser[23:16];
                     end
 
@@ -277,25 +337,36 @@ module quic_payload_protect #(
                         : (s_axis_tdata >> PRE_QUIC_HEADERS_LEN*8);
 
                     got_first_transfer_of_headers <= 1'b1;
-                end else begin
-                    // Buffer new data and shift out old data
-                    // TODO: These ORs aren't really correct
-                    packet_buf <=
-                        (packet_buf >> (packet_buf_take_block*AES_BLOCK_SIZE))
-                        | PACKET_BUF_SIZE_BITS'(s_axis_tdata << (packet_buf_amt_valid*8 - (packet_buf_take_block*AES_BLOCK_SIZE)));
-
-                    packet_buf_keep <= (packet_buf_keep
-                        >> (packet_buf_take_block*(AES_BLOCK_SIZE/8)))
-                        | (PACKET_BUF_SIZE_BITS/8)'(s_axis_tkeep << (packet_buf_amt_valid - (packet_buf_take_block*(AES_BLOCK_SIZE/8))));
-
-                    packet_buf_amt_valid <= packet_buf_amt_valid
-                        + unsigned'(8'($countones(s_axis_tkeep))) - packet_buf_take_block*(AES_BLOCK_SIZE/8);
                 end
-            end else if(packet_buf_take_block) begin
-                // Still allow data to be taken from buffer if no more coming in.
-                packet_buf <= packet_buf >> AES_BLOCK_SIZE;
-                packet_buf_keep <= packet_buf_keep >> AES_BLOCK_SIZE/8;
-                packet_buf_amt_valid <= packet_buf_amt_valid - AES_BLOCK_SIZE/8;
+            end
+
+            if(state != READING_HEADERS) begin
+                // Load the tag data from the last few transfers.
+                if(packet_buf_take_block && packet_buf_non_tag_bytes_left < AES_BLOCK_SIZE/8) begin
+                    if(auth_tag_buf_bytes_valid == 0) begin
+                        auth_tag_buf <= packet_buf[AES_BLOCK_SIZE-1:0] >> packet_buf_non_tag_bytes_left*8;
+                        auth_tag_buf_bytes_valid <= AES_BLOCK_SIZE/8 - packet_buf_non_tag_bytes_left;
+                    end else begin
+                        auth_tag_buf <= auth_tag_buf | (packet_buf[AES_BLOCK_SIZE-1:0] << auth_tag_buf_bytes_valid*8);
+                    end
+                end 
+
+                // Buffer new data and shift out old data
+                // TODO: These ORs aren't really correct: need to OR with tkeep.
+                packet_buf <=
+                    (packet_buf >> (packet_buf_take_block*AES_BLOCK_SIZE))
+                    | (s_axis_tready && s_axis_tvalid)*PACKET_BUF_SIZE_BITS'(s_axis_tdata << (packet_buf_amt_valid*8 - (packet_buf_take_block*AES_BLOCK_SIZE)));
+
+                packet_buf_keep <= (packet_buf_keep
+                    >> (packet_buf_take_block*(AES_BLOCK_SIZE/8)))
+                    |  (s_axis_tready && s_axis_tvalid)*(PACKET_BUF_SIZE_BITS/8)'(s_axis_tkeep << (packet_buf_amt_valid - (packet_buf_take_block*(AES_BLOCK_SIZE/8))));
+
+                packet_buf_amt_valid <= packet_buf_amt_valid_after_insertion - packet_buf_take_block*(packet_buf_amt_valid >= AES_BLOCK_SIZE/8
+                    : AES_BLOCK_SIZE/8 : packet_buf_amt_valid);
+
+                if(packet_buf_take_block) begin
+                    packet_buf_amt_rem <= packet_buf_amt_rem - AES_BLOCK_SIZE/8;
+                end
             end
 
             // Shift out header data
@@ -316,7 +387,8 @@ module quic_payload_protect #(
     // AES authenticated data for QUIC 1-RTT packets is the unprotected 
     // (short) packet header (RFC 9001, 5.3)
 
-    wire [AES_BLOCK_SIZE/8-1:0] data_in_bval_tkeep = {<<1{packet_buf_keep[AES_BLOCK_SIZE/8-1:0]}};
+
+    wire [AES_BLOCK_SIZE/8-1:0] data_in_bval_tkeep = {<<1{packet_buf_contents_tkeep}};
 
     wire [AES_BLOCK_SIZE-1:0] gcm_data_out;
     wire [AES_BLOCK_SIZE-1:0] gcm_tag_out;
@@ -332,14 +404,21 @@ module quic_payload_protect #(
 
     wire gcm_tag_out_val;
 
-    assign next_out_block_tdata = gcm_tag_out_val ? gcm_tag_out :
+    if(DECRYPT) begin : assign_output_decrypt
+        // Authentication tag is used solely for comparison in the case of decryption.
+        assign next_out_block_tdata = gcm_data_out & gcm_data_out_keep_expanded;
+        assign next_out_block_tkeep = gcm_data_out_keep;
+    end else begin : assign_output_encrypt
+        assign next_out_block_tdata = gcm_tag_out_val ? gcm_tag_out :
         (gcm_data_out & gcm_data_out_keep_expanded);
-    assign next_out_block_tkeep = gcm_tag_out_val ? '1 : gcm_data_out_keep;
+        assign next_out_block_tkeep = gcm_tag_out_val ? '1 : gcm_data_out_keep;
+    end
 
     always_ff @(posedge axis_aclk) begin
-        if(!axis_resetn || end_of_packet) begin
+        if(!axis_resetn || state == RESETTING) begin
             state <= READING_HEADERS;
-            got_all_output_data <= 1'b0;
+            is_tag_valid <= 1'b0;
+            was_tag_checked <= '0;
         end else begin
             if(state == READING_HEADERS) begin
                 if(s_axis_tvalid) begin
@@ -366,13 +445,21 @@ module quic_payload_protect #(
                     state <= CONTENTS_LOAD;
                 end
             end else if(state == CONTENTS_LOAD) begin 
-                // When no more packet data, wait for 
-                if(got_last_transfer && packet_buf_keep == '0) begin 
+                // When the next transfer to the AES IP will empty the buffer,
+                // OR when decrypting, the next transfer will empty the buffer
+                // of payload (but not the tag), start waiting for the tag from 
+                // the AES IP.
+                if(got_last_transfer && ((!DECRYPT && packet_buf_amt_rem <= AES_BLOCK_SIZE/8)
+                || (DECRYPT && packet_buf_amt_rem <= AES_BLOCK_SIZE/8*2))
+                    ) begin 
                     state <= WAIT_OUTPUT_TAG;
                 end
             end else if(state == WAIT_OUTPUT_TAG) begin
                 if(gcm_tag_out_val) begin
-                    got_all_output_data <= 1'b1;
+                    if(DECRYPT) begin
+                        is_tag_valid <= auth_tag_buf_reordered == gcm_tag_out;
+                        was_tag_checked <= 1'b1;
+                    end
                     state <= RESETTING;
                 end
             end
@@ -386,8 +473,8 @@ module quic_payload_protect #(
     top_aes_gcm aes_gcm (
         .rst_i(!axis_resetn || (state == RESETTING)),
         .clk_i(axis_aclk),
-        .aes_gcm_mode_i('0), // Already set by fact this IP is configured for encryption.
-        .aes_gcm_enc_dec_i(0), // Encryption mode
+        .aes_gcm_mode_i(0), // Already set by fact this IP is configured for encryption.
+        .aes_gcm_enc_dec_i(DECRYPT),
         .aes_gcm_pipe_reset_i(0), // Set in between packets.
         .aes_gcm_key_word_val_i((state == KEY_LOAD) * 4'b0100),
         .aes_gcm_key_word_i({key, 128'b0}),
