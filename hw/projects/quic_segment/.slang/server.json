@@ -3,7 +3,8 @@
         {
             "dirs": [
                 "hw/hdl",
-                ".slang/stubs"
+                ".slang/stubs",
+                "../../lib/common/hdl"
             ]
         }
     ],
