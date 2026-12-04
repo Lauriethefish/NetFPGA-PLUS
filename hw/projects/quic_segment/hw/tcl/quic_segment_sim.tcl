@@ -76,6 +76,8 @@ generate_target all [get_ips quic_segment_axis_sim_record_ip0]
 # Project Structure & IP Build
 #####################################
 
+read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/projects/udp_checksum_calculator/hw/hdl/inter_structs.sv"
+read_verilog -sv "$::env(NF_DESIGN_DIR)/hw/hdl/header_extractor.sv"
 read_verilog -sv "$::env(NF_DESIGN_DIR)/hw/hdl/quic_segment.sv"
 read_verilog "$::env(NF_DESIGN_DIR)/hw/hdl/top_sim.v"
 read_verilog "$::env(NF_DESIGN_DIR)/hw/hdl/top_tb.v"
