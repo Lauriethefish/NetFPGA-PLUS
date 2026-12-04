@@ -1,0 +1,17 @@
+{
+    "folders": [
+        {
+            "name": "quic_segment",
+            "path": "hw/projects/quic_segment"
+        }
+    ],
+    "settings": {
+        "slang.path": "/home/laurie/NetFPGA-PLUS/hw/projects/quic_segment/.slang/local/bin/slang-server",
+        "slang.formatters": []
+    },
+    "extensions": {
+        "recommendations": [
+            "Hudson-River-Trading.vscode-slang"
+        ]
+    }
+}
