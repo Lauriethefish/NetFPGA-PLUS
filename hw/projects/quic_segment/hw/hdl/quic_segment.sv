@@ -22,11 +22,24 @@ module quic_segment #(
     input m_axis_tready,
     output m_axis_tlast
 );
-    // TODO: Implement QUIC segmentation here. Backpressure is passed upstream.
-    assign m_axis_tdata = s_axis_tdata;
-    assign m_axis_tkeep = s_axis_tkeep;
-    assign m_axis_tuser = s_axis_tuser;
-    assign m_axis_tlast = s_axis_tlast;
-    assign m_axis_tvalid = axis_resetn && s_axis_tvalid;
-    assign s_axis_tready = axis_resetn && m_axis_tready;
+    header_extractor #(
+        .C_AXIS_DATA_WIDTH (C_AXIS_DATA_WIDTH),
+        .C_AXIS_TUSER_WIDTH(C_AXIS_TUSER_WIDTH)
+    ) header_extractor (
+        .axis_aclk    (axis_aclk),
+        .axis_resetn  (axis_resetn),
+        .s_axis_tdata (s_axis_tdata),
+        .s_axis_tkeep (s_axis_tkeep),
+        // Fix 8-byte DCID length
+        .s_axis_tuser ({8'd8, s_axis_tuser[15:0]}),
+        .s_axis_tvalid(s_axis_tvalid),
+        .s_axis_tready(s_axis_tready),
+        .s_axis_tlast (s_axis_tlast),
+        .m_axis_tdata (),
+        .m_axis_tkeep (),
+        .m_axis_tuser (),
+        .m_axis_tvalid(),
+        .m_axis_tready('1),
+        .m_axis_tlast ()
+    );
 endmodule

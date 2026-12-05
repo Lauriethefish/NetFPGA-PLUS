@@ -49,7 +49,7 @@ package inter_structs;
   // A summary of the Ether/UDP/IPv4 headers of a QUIC 1-RTT packet.
   // These are extracted early on and transmitted sideband.
   // The full headers are reconstructed at the end.
-  // Totals 29 bytes.
+  // Totals 33 bytes.
   typedef struct packed {
     logic [6*8-1:0] src_mac;
     logic [6*8-1:0] dst_mac;
@@ -64,5 +64,7 @@ package inter_structs;
     // If packets get split between multiple IPs, order_id is used
     // to reconstruct the correct packet order after this process.
     logic [7:0] order_id;
+    logic [31:0] quic_packet_number;
+    logic [160-1:0] quic_dcid;
   } quic_summary_header;
 endpackage
