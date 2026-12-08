@@ -11,32 +11,65 @@ module take_start_buf
     input axis_aclk,
     input axis_resetn,
 
+    output reg is_new_packet, 
+
     input s_axis_tvalid,
+    input s_axis_tlast,
     output s_axis_tready,
     input [C_AXIS_DATA_WIDTH/8-1:0] s_axis_tkeep,
     input [C_AXIS_DATA_WIDTH-1:0] s_axis_tdata,
     // Size of the header data to remove.
     // Computed based upon the first transfer in the packet.
+    // This first transfer, in s_axis_tdata, is output to buffered_headers
+    // immediately for convenience.
     input [7:0] s_axis_headers_size,
 
     output m_axis_tvalid,
+    output m_axis_tlast,
     input m_axis_tready,
     output [C_AXIS_DATA_WIDTH-1:0] m_axis_tdata,
+    output [C_AXIS_DATA_WIDTH/8-1:0] m_axis_tkeep,
 
-    output reg [MAX_HEADER_BYTES*8-1:0] buffered_headers,
-    output reg [$clog2(MAX_HEADER_BYTES)-1:0] buffered_headers_size
+    output [MAX_HEADER_BYTES*8-1:0] buffered_headers,
+    output reg [$clog2(MAX_HEADER_BYTES):0] buffered_headers_size
 );
-    reg is_new_packet;
-    reg [C_AXIS_DATA_WIDTH*2-1:0] output_buf;
-    reg [$clog2(C_AXIS_DATA_WIDTH*2/8)-1:0] output_buf_size;
-    wire insert_into_output_buf;
-    wire take_from_output_buf;
+    localparam unsigned OUTPUT_BUF_SIZE = C_AXIS_DATA_WIDTH*2;
+
+    reg [OUTPUT_BUF_SIZE-1:0] output_buf;
+    reg [$clog2(OUTPUT_BUF_SIZE/8)-1:0] output_buf_size;
+
+    reg [MAX_HEADER_BYTES*8-1:0] buffered_headers_reg; 
+    assign buffered_headers[C_AXIS_DATA_WIDTH-1:0] = is_new_packet ? s_axis_tdata
+        : buffered_headers_reg[C_AXIS_DATA_WIDTH-1:0];
+
+    assign buffered_headers[MAX_HEADER_BYTES*8-1:C_AXIS_DATA_WIDTH] =
+        buffered_headers_reg[MAX_HEADER_BYTES*8-1:C_AXIS_DATA_WIDTH];
+
+    assign s_axis_tready = (m_axis_tready || 
+        output_buf_size <= C_AXIS_DATA_WIDTH/8)
+            // For new input packets, require that the output has been
+            // fully flushed.
+            && (!is_new_packet || output_buf_size == 0);
+    wire insert_into_output_buf = s_axis_tready && s_axis_tvalid;
+    wire take_from_output_buf = m_axis_tready && m_axis_tvalid;
+    wire [$clog2(OUTPUT_BUF_SIZE/8)-1:0] output_buf_size_after_take = 
+        output_buf_size - take_from_output_buf*(C_AXIS_DATA_WIDTH/8);
+
+    assign m_axis_tdata = output_buf[C_AXIS_DATA_WIDTH-1:0];
+    assign m_axis_tvalid = is_new_packet ? m_axis_tlast : 
+        output_buf_size >= C_AXIS_DATA_WIDTH/8;
+
+    assign m_axis_tlast = is_new_packet && output_buf_size <= C_AXIS_DATA_WIDTH/8
+        && buffered_headers_size > 0;
+
+    assign m_axis_tkeep = output_buf_size < C_AXIS_DATA_WIDTH/8 ?
+        (1 << output_buf_size) - 1 : '1;
 
     reg [7:0] headers_size_buf;
     wire [7:0] headers_size = is_new_packet ? s_axis_headers_size : headers_size_buf;
 
     wire [7:0] s_axis_tkeep_bytes = $countones(s_axis_tkeep);
-    wire [C_AXIS_DATA_WIDTH:0] s_axis_tkeep_extended;
+    wire [C_AXIS_DATA_WIDTH-1:0] s_axis_tkeep_extended;
     for(genvar i = 0; i < C_AXIS_DATA_WIDTH/8; i++) begin : extend_input_tkeep
         assign s_axis_tkeep_extended[i*8+7:i*8] = {8{s_axis_tkeep[i]}};
     end
@@ -44,38 +77,41 @@ module take_start_buf
         s_axis_tdata & s_axis_tkeep_extended;
 
     always_ff @(posedge axis_aclk) begin
-        if(!axis_resetn) begin
-            buffered_headers <= '0;
+        if(!axis_resetn || (m_axis_tlast && m_axis_tready && m_axis_tvalid)) begin
+            buffered_headers_reg <= '0;
             buffered_headers_size <= '0;
+            output_buf <= '0;
+            output_buf_size <= '0;
             is_new_packet <= '1;
             headers_size_buf <= '0;
         end else begin
+            if(buffered_headers_size >= headers_size) begin
+                output_buf <= (output_buf >> (take_from_output_buf*C_AXIS_DATA_WIDTH) |
+                    insert_into_output_buf*(OUTPUT_BUF_SIZE'(s_axis_tdata_filtered) << (output_buf_size_after_take*8)));
+
+                output_buf_size <= output_buf_size_after_take
+                    + insert_into_output_buf*(s_axis_tkeep_bytes);
+            end 
+
             if(s_axis_tready && s_axis_tvalid) begin
                 if(is_new_packet) begin
                     headers_size_buf <= s_axis_headers_size;
                 end
 
                 if(buffered_headers_size < headers_size) begin
-                    buffered_headers <= buffered_headers | (s_axis_tdata_filtered << buffered_headers_size*8);
-                    buffered_headers_size <= buffered_headers_size + s_axis_tkeep_bytes;
                     // Buffer leftover data in the last headers transfer
-                    if(headers_size + s_axis_tkeep_bytes
-                        > buffered_headers_size) begin
-                        output_buf <= s_axis_tdata >> (headers_size + s_axis_tkeep_bytes - buffered_headers_size)*8;
-                        output_buf_size <= (headers_size + s_axis_tkeep_bytes - buffered_headers_size);
+                    if(buffered_headers_size + s_axis_tkeep_bytes
+                        > headers_size) begin
+                        output_buf <= s_axis_tdata >> ((headers_size - buffered_headers_size)*8);
+                        output_buf_size <= (buffered_headers_size + s_axis_tkeep_bytes - headers_size);
                     end
+
+                    buffered_headers_reg <= buffered_headers_reg | (s_axis_tdata_filtered << buffered_headers_size*8);
+                    buffered_headers_size <= buffered_headers_size + s_axis_tkeep_bytes;
                 end
+
+                is_new_packet <= s_axis_tlast;
             end
-
-            if(buffered_headers_size >= headers_size) begin
-                output_buf <= (output_buf |
-                    (insert_into_output_buf ? (s_axis_tdata_filtered << output_buf_size*8) : 0))
-                    >> take_from_output_buf*C_AXIS_DATA_WIDTH;
-
-                output_buf_size <= 8'(output_buf_size
-                    + insert_into_output_buf*(s_axis_tkeep_bytes)
-                    - take_from_output_buf*(C_AXIS_DATA_WIDTH/8));
-            end 
         end
     end
 endmodule

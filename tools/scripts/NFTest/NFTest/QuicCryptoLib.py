@@ -3,6 +3,7 @@
 
 from scapy.layers.all import Ether, IP, UDP, Raw
 from scapy.layers.quic import *
+from scapy.all import *
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 import random
 
@@ -107,3 +108,10 @@ def generate_testcases(pkts_sent, pkts_expected, checksum=False, num_random_leng
         pkts_sent.append(to_send)
         # Until encryption is implemented, expect the same packet back.
         pkts_expected.append(to_expect)
+
+# Dumps all the encryption testing packets into a PCAP file
+def dump_packets_to_send(path, **kwargs):
+    to_send = []
+    generate_testcases(to_send, [], **kwargs)
+
+    wrpcapng(path, to_send)
