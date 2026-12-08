@@ -57,9 +57,9 @@ module header_extractor #(
         quic_headers << (1 + quic_dcid_length_bytes)*8;
 
     wire [31:0] max_length_packet_number = quic_headers_post_dcid[MAX_QUIC_HEADER_BYTES*8-1:MAX_QUIC_HEADER_BYTES*8-32];
-    wire [31:0] quic_packet_number = quic_packet_number_length_bytes == 1 ? max_length_packet_number[7:0]
-        : quic_packet_number_length_bytes == 2 ? max_length_packet_number[15:0]
-        : quic_packet_number_length_bytes == 3 ? max_length_packet_number[23:0]
+    wire [31:0] quic_packet_number = quic_packet_number_length_bytes == 1 ? max_length_packet_number[31:24]
+        : quic_packet_number_length_bytes == 2 ? max_length_packet_number[31:16]
+        : quic_packet_number_length_bytes == 3 ? max_length_packet_number[31:8]
         : max_length_packet_number;
 
     wire quic_summary_header summary_header = '{
@@ -74,8 +74,10 @@ module header_extractor #(
         ttl: ipv4_header.ttl,
         quic_packet_number: quic_packet_number,
         quic_dcid: quic_headers[MAX_QUIC_HEADER_BYTES*8-9:MAX_QUIC_HEADER_BYTES*8-(8+160)],
-        payload_length: 16'(udp_header.length - $bits(udp_header)/8 
+        quic_dcid_length: 5'(dcid_length_buf),
+        payload_length: 16'(udp_header.length - 8
             - 1 - quic_dcid_length_bytes - quic_packet_number_length_bytes),
+        identification: ipv4_header.identification,
         order_id: 0 // Assigned later in the pipeline
     };
     assign m_axis_tuser = summary_header;

@@ -78,6 +78,8 @@ generate_target all [get_ips quic_segment_axis_sim_record_ip0]
 
 read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/lib/common/hdl/inter_structs.sv"
 read_verilog -sv "$::env(NF_DESIGN_DIR)/hw/hdl/take_start_buf.sv"
+read_verilog -sv "$::env(NF_DESIGN_DIR)/hw/hdl/add_start_buf.sv"
+read_verilog -sv "$::env(NF_DESIGN_DIR)/hw/hdl/header_reconstructor.sv"
 read_verilog -sv "$::env(NF_DESIGN_DIR)/hw/hdl/header_extractor.sv"
 read_verilog -sv "$::env(NF_DESIGN_DIR)/hw/hdl/quic_segment.sv"
 read_verilog "$::env(NF_DESIGN_DIR)/hw/hdl/top_sim.v"

@@ -61,10 +61,12 @@ package inter_structs;
     logic [1:0] ecn;
     logic [7:0] ttl;
     logic [15:0] payload_length;
+    logic [15:0] identification;
     // If packets get split between multiple IPs, order_id is used
     // to reconstruct the correct packet order after this process.
     logic [7:0] order_id;
     logic [31:0] quic_packet_number;
     logic [160-1:0] quic_dcid;
+    logic [4:0] quic_dcid_length;
   } quic_summary_header;
 endpackage

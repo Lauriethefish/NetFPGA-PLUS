@@ -60,14 +60,30 @@ pkts_sent = []
 # Each packet has its number repeated in the payload, making it clear in the
 # waveform which is which.
 
-for packet_no in range(0, 5):
+mtu = 1500
+packet_no = 0
+while True:
     pkt = Ether(src=SA, dst=DA)/IP(src=SRC_IP, dst=DST_IP, ttl=TTL, id=1)/UDP(sport=8080, dport=4040)
     pkt = pkt/QUIC_1RTT(DstConnID="ABCDEFGH", PacketNumber=packet_no)
-    payload = bytearray([packet_no+1] * 800)
+    headers_len = len(bytes(pkt))
+    max_payload_len = mtu - headers_len
+    payload_len = max_payload_len - packet_no
+    if payload_len <= 0:
+        break
+
+    b = (packet_no+1) % 256
+    payload = bytearray([b] * payload_len)
     pkt = pkt/Raw(payload)
     pkt.time = ((1*(1e-8)) + (1e-6))
 
     pkts_sent.append(pkt)
+
+    to_expect = pkt.copy()
+    to_expect[UDP].chksum = 0
+    to_expect[IP].chksum = 0
+    
+    pkts_expected.append(to_expect)
+    packet_no += 1
 
 nftest_send_single(pkts_sent)
 nftest_expect_single(pkts_expected)
