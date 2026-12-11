@@ -29,7 +29,7 @@ module stream_frame_parser #(
 );
     wire is_new_packet;
     quic_summary_header summary_header;
-    assign m_axis_tuser = is_new_packet ? s_axis_tuser : summary_header;
+    assign m_axis_tuser = summary_header;
 
     // 3 variable-length integers, plus the frame type. See RFC9000 19.8.
     localparam MAX_STREAM_FRAME_HEADER_LEN = 8*3 + 1;

@@ -55,17 +55,42 @@ nftest_start()
 
 pkts_expected = []
 pkts_sent = []
+mtu = 1500
 
 random.seed(0)
-for type in range(0x08, 0x10):
-    length = random.randint(0, 1000)
-    streamid = random.randint(0, 2**62-1)
-    offset = random.randint(0, 2**62-1)
+for _ in range(0, 4000):
+    # Compute random length first, as otherwise if we generate random streamids/
+    # offsets across the whole range, most of them will be encoded as 8 bytes
+    # long.
 
-    print(f"Type: {type:02x}, length: {length:04x}, streamID: {streamid:08x}, offset: {offset:08x}")
+    packet_number_length = random.randint(1, 4)
+    max_packet_number = 2**(8*packet_number_length) - 1
+    packet_number = random.randint(1, max_packet_number)
+
+    streamid_length = 1 << random.randint(0, 3)
+    offset_length = 1 << random.randint(0, 3)
+    streamid = random.randint(0, 2**(streamid_length*8-2)-1)
+    offset = random.randint(0, 2**(offset_length*8-2)-1)
+    type = (packet_number % 8) + 0x08
 
     pkt = Ether(src=SA, dst=DA)/IP(src=SRC_IP, dst=DST_IP, ttl=TTL, id=1)/UDP(sport=8080, dport=4040)
-    pkt = pkt/QUIC_1RTT(DstConnID="ABCDEFGH", PacketNumber=1)/QUIC_STREAM(StreamID=streamid, Offset=offset, Length=length, Type=type)/Raw([0xde] * length)
+    pkt = pkt/QUIC_1RTT(DstConnID="ABCDEFGH", PacketNumber=packet_number)
+
+    # Significant annoyance here as length of payload possible for stream frame
+    # depends on the length of the length field, which is not constant as it is
+    # a varint. Fortunately most lengths are 2 bytes (since 1500 is MTU).
+    # If the length is 1 byte the packet isn't going to reach MTU anyway, so
+    # it's okay to overestimate the header length in this case.
+    # So just assume a 2-byte-length when calculating the header size.
+
+    stream_frame_header_len = streamid_length + offset_length + 2 + 1
+    payload_space = mtu - len(bytes(pkt)) - stream_frame_header_len
+    length = random.randint(0, payload_space)
+    pkt = pkt/QUIC_STREAM(StreamID=streamid, Offset=offset, Length=length, Type=type)
+
+    print(f"Packet number: {packet_number}, type: {type:02x}, length: {length:04x}, streamID: {streamid:08x}, offset: {offset:08x}")
+    pkt = pkt/Raw([packet_number % 256] * length)
+
     pkt.time = ((1*(1e-8)) + (1e-6))
     pkts_sent.append(pkt)
 
@@ -73,6 +98,9 @@ for type in range(0x08, 0x10):
     to_expect[UDP].chksum = 0
     to_expect[IP].chksum = 0
     pkts_expected.append(to_expect)
+
+#pkts_sent = pkts_sent[0:7]
+#pkts_expected = pkts_expected[0:7]
 
 
 nftest_send_single(pkts_sent)
