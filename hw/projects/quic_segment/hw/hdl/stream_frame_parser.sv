@@ -15,6 +15,7 @@ typedef struct packed {
 // Passed as input the payload of a QUIC packet, this module extracts the
 // stream frame at the start of the packet, if there is one, realigns the
 // remaining data, and transmits the header sideband.
+// This makes use of take_start_buf.
 module stream_frame_parser #(
     parameter C_AXIS_DATA_WIDTH = 512,
     parameter C_AXIS_TUSER_WIDTH = 128
@@ -37,7 +38,14 @@ module stream_frame_parser #(
     input m_axis_tready,
     output m_axis_tlast
 );
-    reg is_new_packet;
+    wire is_new_packet;
+    quic_summary_header summary_header;
+    assign m_axis_tuser = is_new_packet ? s_axis_tuser : summary_header;
+
+    // 3 variable-length integers, plus the frame type. See RFC9000 19.8.
+    localparam MAX_STREAM_FRAME_HEADER_LEN = 8*3 + 1;
+
+    wire [MAX_STREAM_FRAME_HEADER_LEN*8-1:0] buffered_headers;
 
     // RFC 9000: Stream frames have layout:
     // Type field
@@ -46,9 +54,9 @@ module stream_frame_parser #(
     // Length
     // Data...
     // noting that integers are all variable length which makes parsing
-    // pretty annoying.
+    // annoying.
 
-    wire [7:0] frame_type = s_axis_tdata[7:0];
+    wire [7:0] frame_type = buffered_headers[7:0];
     wire is_stream_frame = (frame_type & 8'hf8) == 8'h08;
     wire has_offset = frame_type[2];
     wire has_len = frame_type[1];
@@ -71,20 +79,21 @@ module stream_frame_parser #(
     assign post_offset_offset = has_offset ? post_offset_parsed_offset : post_stream_id_offset;
     assign post_length_offset = has_len ? post_length_parsed_offset : post_offset_offset;
 
-    wire [C_AXIS_DATA_WIDTH-1:0] s_axis_tdata_payload = s_axis_tdata >> (post_length_offset*8);
-    
-    reg [C_AXIS_DATA_WIDTH*2-1:0] realign_buf;
-    reg [7:0] realign_buf_bytes;
-
-
-    // One transfer is enough to know if the first frame is a valid stream
-    // frame.
+    assign m_axis_stream_header = '{
+        is_valid: '1, // TODO
+        has_offset: has_offset,
+        has_len: has_len,
+        is_last: is_last,
+        stream_id: stream_id,
+        offset: has_offset ? stream_data_offset : 'hdeadbeef,
+        length: has_len ? stream_data_length : 'hdeadbeef
+    };
 
     varint_parse #(
         .INPUT_WIDTH(C_AXIS_DATA_WIDTH)
     ) stream_id_parser (
-        .in_data           (s_axis_tdata),
-        .varint_offset     (0),
+        .in_data           (buffered_headers),
+        .varint_offset     (1), // After the frame type
         .out_val           (stream_id),
         .post_varint_offset(post_stream_id_offset)
     );
@@ -92,7 +101,7 @@ module stream_frame_parser #(
     varint_parse #(
         .INPUT_WIDTH(C_AXIS_DATA_WIDTH)
     ) stream_data_offset_parser (
-        .in_data           (s_axis_tdata),
+        .in_data           (buffered_headers),
         .varint_offset     (post_stream_id_offset),
         .out_val           (stream_data_offset),
         .post_varint_offset(post_offset_parsed_offset)
@@ -101,15 +110,41 @@ module stream_frame_parser #(
     varint_parse #(
         .INPUT_WIDTH(C_AXIS_DATA_WIDTH)
     ) stream_data_len_parser (
-        .in_data           (s_axis_tdata),
+        .in_data           (buffered_headers),
         .varint_offset     (post_offset_offset),
         .out_val           (stream_data_length),
         .post_varint_offset(post_length_parsed_offset)
     );
 
+    take_start_buf #(
+        .MAX_HEADER_BYTES (MAX_STREAM_FRAME_HEADER_LEN),
+        .C_AXIS_DATA_WIDTH(C_AXIS_DATA_WIDTH)
+    ) take_start_buf (
+        .axis_aclk            (axis_aclk),
+        .axis_resetn          (axis_resetn),
+        .is_new_packet        (is_new_packet),
+        .s_axis_tvalid        (s_axis_tvalid),
+        .s_axis_tlast         (s_axis_tlast),
+        .s_axis_tready        (s_axis_tready),
+        .s_axis_tkeep         (s_axis_tkeep),
+        .s_axis_tdata         (s_axis_tdata),
+        .s_axis_headers_size  (8'(post_length_offset)),
+        .m_axis_tvalid        (m_axis_tvalid),
+        .m_axis_tlast         (m_axis_tlast),
+        .m_axis_tready        (m_axis_tready),
+        .m_axis_tdata         (m_axis_tdata),
+        .m_axis_tkeep         (m_axis_tkeep),
+        .buffered_headers     (buffered_headers),
+        .buffered_headers_size()
+    );
 
-
-
-    
-
+    always_ff @(posedge axis_aclk) begin
+        if(!axis_resetn) begin
+           summary_header <= '0; 
+        end else begin
+            if(s_axis_tvalid && s_axis_tready && is_new_packet) begin
+                summary_header <= s_axis_tuser;
+            end
+        end
+    end
 endmodule

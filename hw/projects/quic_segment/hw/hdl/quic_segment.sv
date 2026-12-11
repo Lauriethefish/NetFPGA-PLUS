@@ -53,6 +53,28 @@ module quic_segment #(
         .m_axis_tlast (no_header_axis_tlast)
     );
 
+    stream_frame_parser #(
+        .C_AXIS_DATA_WIDTH (C_AXIS_DATA_WIDTH),
+        .C_AXIS_TUSER_WIDTH(C_AXIS_TUSER_WIDTH)
+     ) stream_frame_parser (
+        .axis_aclk           (axis_aclk),
+        .axis_resetn         (axis_resetn),
+        .s_axis_tdata        (no_header_axis_tdata),
+        .s_axis_tkeep        (no_header_axis_tkeep),
+        .s_axis_tuser        (no_header_axis_tuser),
+        .s_axis_tvalid       (no_header_axis_tvalid),
+        .s_axis_tready       (no_header_axis_tready),
+        .s_axis_tlast        (no_header_axis_tlast),
+        .m_axis_tdata        (m_axis_tdata),
+        .m_axis_tkeep        (m_axis_tkeep),
+        .m_axis_tuser        (),
+        .m_axis_stream_header(),
+        .m_axis_tvalid       (m_axis_tvalid),
+        .m_axis_tready       (m_axis_tready),
+        .m_axis_tlast        (m_axis_tlast)
+    );
+
+    /*
     header_reconstructor #(
         .C_AXIS_DATA_WIDTH (C_AXIS_DATA_WIDTH),
         .C_AXIS_TUSER_WIDTH(C_AXIS_TUSER_WIDTH)
@@ -71,5 +93,5 @@ module quic_segment #(
         .m_axis_tvalid(m_axis_tvalid),
         .m_axis_tready(m_axis_tready),
         .m_axis_tlast (m_axis_tlast)
-    );
+    );*/
 endmodule

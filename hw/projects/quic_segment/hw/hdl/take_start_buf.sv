@@ -31,20 +31,30 @@ module take_start_buf
     output [C_AXIS_DATA_WIDTH/8-1:0] m_axis_tkeep,
 
     output [MAX_HEADER_BYTES*8-1:0] buffered_headers,
-    output reg [$clog2(MAX_HEADER_BYTES):0] buffered_headers_size
+    output reg [7:0] buffered_headers_size
 );
     localparam unsigned OUTPUT_BUF_SIZE = C_AXIS_DATA_WIDTH*2;
 
     reg [OUTPUT_BUF_SIZE-1:0] output_buf;
-    reg [$clog2(OUTPUT_BUF_SIZE/8)-1:0] output_buf_size;
+    reg [7:0] output_buf_size;
     reg output_buf_flushed;
 
-    reg [MAX_HEADER_BYTES*8-1:0] buffered_headers_reg; 
-    assign buffered_headers[C_AXIS_DATA_WIDTH-1:0] = (buffered_headers_size == 0) ? s_axis_tdata
-        : buffered_headers_reg[C_AXIS_DATA_WIDTH-1:0];
+    reg [MAX_HEADER_BYTES*8-1:0] buffered_headers_reg;
+    
+    localparam HEADER_BITS_SUPPLIED_BY_ONE_TRANSFER =
+        C_AXIS_DATA_WIDTH <= MAX_HEADER_BYTES*8 ? C_AXIS_DATA_WIDTH : MAX_HEADER_BYTES*8;
 
-    assign buffered_headers[MAX_HEADER_BYTES*8-1:C_AXIS_DATA_WIDTH] =
-        buffered_headers_reg[MAX_HEADER_BYTES*8-1:C_AXIS_DATA_WIDTH];
+    assign buffered_headers[HEADER_BITS_SUPPLIED_BY_ONE_TRANSFER-1:0] = (buffered_headers_size == 0) ? s_axis_tdata
+        : buffered_headers_reg[HEADER_BITS_SUPPLIED_BY_ONE_TRANSFER-1:0];
+
+    // If maximum headers are above one transfer worth of data, then assign the
+    // remaining data to the buffer.
+    generate
+        if(MAX_HEADER_BYTES*8 > C_AXIS_DATA_WIDTH) begin : assign_excess_header_data
+            assign buffered_headers[MAX_HEADER_BYTES*8-1:HEADER_BITS_SUPPLIED_BY_ONE_TRANSFER] =
+                buffered_headers_reg[MAX_HEADER_BYTES*8-1:HEADER_BITS_SUPPLIED_BY_ONE_TRANSFER];
+        end
+    endgenerate
 
     assign s_axis_tready = (m_axis_tready || 
         output_buf_size <= C_AXIS_DATA_WIDTH/8)
@@ -55,7 +65,7 @@ module take_start_buf
             && (!is_new_packet || output_buf_flushed);
     wire insert_into_output_buf = s_axis_tready && s_axis_tvalid;
     wire take_from_output_buf = m_axis_tready && m_axis_tvalid;
-    wire [$clog2(OUTPUT_BUF_SIZE/8)-1:0] output_buf_size_after_take = 
+    wire [7:0] output_buf_size_after_take = 
         output_buf_size - take_from_output_buf*(C_AXIS_DATA_WIDTH/8);
 
     reg [7:0] headers_size_buf;
