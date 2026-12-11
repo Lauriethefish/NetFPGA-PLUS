@@ -68,21 +68,21 @@ while True:
     headers_len = len(bytes(pkt))
     max_payload_len = mtu - headers_len
     payload_len = max_payload_len - packet_no
-    if payload_len <= 0:
+    if payload_len < 0:
         break
 
     b = (packet_no+1) % 256
     payload = bytearray([b] * payload_len)
     pkt = pkt/Raw(payload)
     pkt.time = ((1*(1e-8)) + (1e-6))
-
-    pkts_sent.append(pkt)
-
     to_expect = pkt.copy()
     to_expect[UDP].chksum = 0
     to_expect[IP].chksum = 0
-    
-    pkts_expected.append(to_expect)
+
+    for i in range(0, 5 if payload_len == 0 else 1):
+        pkts_sent.append(pkt)
+        pkts_expected.append(to_expect)
+
     packet_no += 1
 
 nftest_send_single(pkts_sent)

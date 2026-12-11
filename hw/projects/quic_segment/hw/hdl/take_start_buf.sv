@@ -37,6 +37,7 @@ module take_start_buf
 
     reg [OUTPUT_BUF_SIZE-1:0] output_buf;
     reg [$clog2(OUTPUT_BUF_SIZE/8)-1:0] output_buf_size;
+    reg output_buf_flushed;
 
     reg [MAX_HEADER_BYTES*8-1:0] buffered_headers_reg; 
     assign buffered_headers[C_AXIS_DATA_WIDTH-1:0] = (buffered_headers_size == 0) ? s_axis_tdata
@@ -49,7 +50,9 @@ module take_start_buf
         output_buf_size <= C_AXIS_DATA_WIDTH/8)
             // For new input packets, require that the output has been
             // fully flushed.
-            && (!is_new_packet || output_buf_size == 0);
+            // Note we can't just check the output buf is empty
+            // as this doesn't correctly handle 0-length packets.
+            && (!is_new_packet || output_buf_flushed);
     wire insert_into_output_buf = s_axis_tready && s_axis_tvalid;
     wire take_from_output_buf = m_axis_tready && m_axis_tvalid;
     wire [$clog2(OUTPUT_BUF_SIZE/8)-1:0] output_buf_size_after_take = 
@@ -84,6 +87,7 @@ module take_start_buf
             output_buf <= '0;
             output_buf_size <= '0;
             is_new_packet <= '1;
+            output_buf_flushed <= '1;
             headers_size_buf <= '0;
         end else begin
             if(buffered_headers_size >= headers_size) begin
@@ -92,11 +96,12 @@ module take_start_buf
 
                 output_buf_size <= output_buf_size_after_take
                     + insert_into_output_buf*(s_axis_tkeep_bytes);
-            end 
+            end
 
             if(s_axis_tready && s_axis_tvalid) begin
                 if(is_new_packet) begin
                     headers_size_buf <= s_axis_headers_size;
+                    output_buf_flushed <= '0;
                 end
 
                 if(buffered_headers_size < headers_size) begin
