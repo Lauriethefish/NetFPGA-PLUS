@@ -33,13 +33,21 @@ module quic_segment #(
     wire                           no_header_axis_tready;
     wire                           no_header_axis_tlast;
 
-    wire [C_AXIS_DATA_WIDTH-1:0]   no_stream_header_axis_tdata;
-    wire [C_AXIS_DATA_WIDTH/8-1:0] no_stream_header_axis_tkeep;
-    wire quic_summary_header       no_stream_header_axis_tuser;
-    wire stream_frame_header_info  no_stream_header_axis_tstream_header;
-    wire                           no_stream_header_axis_tvalid;
-    wire                           no_stream_header_axis_tready;
-    wire                           no_stream_header_axis_tlast;
+    wire [C_AXIS_DATA_WIDTH-1:0]   pre_segment_axis_tdata;
+    wire [C_AXIS_DATA_WIDTH/8-1:0] pre_segment_axis_tkeep;
+    wire quic_summary_header       pre_segment_axis_tuser;
+    wire stream_frame_header_info  pre_segment_axis_stream_header;
+    wire                           pre_segment_axis_tvalid;
+    wire                           pre_segment_axis_tready;
+    wire                           pre_segment_axis_tlast;
+
+    wire [C_AXIS_DATA_WIDTH-1:0]   post_segment_axis_tdata;
+    wire [C_AXIS_DATA_WIDTH/8-1:0] post_segment_axis_tkeep;
+    wire quic_summary_header       post_segment_axis_tuser;
+    wire stream_frame_header_info  post_segment_axis_stream_header;
+    wire                           post_segment_axis_tvalid;
+    wire                           post_segment_axis_tready;
+    wire                           post_segment_axis_tlast;
 
     wire [C_AXIS_DATA_WIDTH-1:0]   stream_header_axis_tdata;
     wire [C_AXIS_DATA_WIDTH/8-1:0] stream_header_axis_tkeep;
@@ -81,13 +89,35 @@ module quic_segment #(
         .s_axis_tvalid       (no_header_axis_tvalid),
         .s_axis_tready       (no_header_axis_tready),
         .s_axis_tlast        (no_header_axis_tlast),
-        .m_axis_tdata        (no_stream_header_axis_tdata),
-        .m_axis_tkeep        (no_stream_header_axis_tkeep),
-        .m_axis_tuser        (no_stream_header_axis_tuser),
-        .m_axis_stream_header(no_stream_header_axis_tstream_header),
-        .m_axis_tvalid       (no_stream_header_axis_tvalid),
-        .m_axis_tready       (no_stream_header_axis_tready),
-        .m_axis_tlast        (no_stream_header_axis_tlast)
+        .m_axis_tdata        (pre_segment_axis_tdata),
+        .m_axis_tkeep        (pre_segment_axis_tkeep),
+        .m_axis_tuser        (pre_segment_axis_tuser),
+        .m_axis_stream_header(pre_segment_axis_stream_header),
+        .m_axis_tvalid       (pre_segment_axis_tvalid),
+        .m_axis_tready       (pre_segment_axis_tready),
+        .m_axis_tlast        (pre_segment_axis_tlast)
+    );
+
+    payload_splitter #(
+        .C_AXIS_DATA_WIDTH (C_AXIS_DATA_WIDTH),
+        .C_AXIS_TUSER_WIDTH(C_AXIS_TUSER_WIDTH)
+     ) payload_splitter (
+        .axis_aclk           (axis_aclk),
+        .axis_resetn         (axis_resetn),
+        .s_axis_tdata        (pre_segment_axis_tdata),
+        .s_axis_tkeep        (pre_segment_axis_tkeep),
+        .s_axis_tuser        (pre_segment_axis_tuser),
+        .s_axis_stream_header(pre_segment_axis_stream_header),
+        .s_axis_tvalid       (pre_segment_axis_tvalid),
+        .s_axis_tready       (pre_segment_axis_tready),
+        .s_axis_tlast        (pre_segment_axis_tlast),
+        .m_axis_tdata        (post_segment_axis_tdata),
+        .m_axis_tkeep        (post_segment_axis_tkeep),
+        .m_axis_tuser        (post_segment_axis_tuser),
+        .m_axis_stream_header(post_segment_axis_stream_header),
+        .m_axis_tvalid       (post_segment_axis_tvalid),
+        .m_axis_tready       (post_segment_axis_tready),
+        .m_axis_tlast        (post_segment_axis_tlast)
     );
 
     stream_frame_reconstructor #(
@@ -96,13 +126,13 @@ module quic_segment #(
      ) stream_frame_reconstructor (
         .axis_aclk           (axis_aclk),
         .axis_resetn         (axis_resetn),
-        .s_axis_tdata        (no_stream_header_axis_tdata),
-        .s_axis_tkeep        (no_stream_header_axis_tkeep),
-        .s_axis_tuser        (no_stream_header_axis_tuser),
-        .s_axis_stream_header(no_stream_header_axis_tstream_header),
-        .s_axis_tvalid       (no_stream_header_axis_tvalid),
-        .s_axis_tready       (no_stream_header_axis_tready),
-        .s_axis_tlast        (no_stream_header_axis_tlast),
+        .s_axis_tdata        (post_segment_axis_tdata),
+        .s_axis_tkeep        (post_segment_axis_tkeep),
+        .s_axis_tuser        (post_segment_axis_tuser),
+        .s_axis_stream_header(post_segment_axis_stream_header),
+        .s_axis_tvalid       (post_segment_axis_tvalid),
+        .s_axis_tready       (post_segment_axis_tready),
+        .s_axis_tlast        (post_segment_axis_tlast),
         .m_axis_tdata        (stream_header_axis_tdata),
         .m_axis_tkeep        (stream_header_axis_tkeep),
         .m_axis_tuser        (stream_header_axis_tuser),

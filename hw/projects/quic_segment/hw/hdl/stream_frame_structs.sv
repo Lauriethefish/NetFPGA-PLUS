@@ -9,5 +9,7 @@ package stream_frame_structs;
         logic [61:0] stream_id;
         logic [61:0] offset;
         logic [61:0] length;
+        logic [7:0] stream_id_size;
+        logic [7:0] stream_id_and_offset_size;
     } stream_frame_header_info;
 endpackage

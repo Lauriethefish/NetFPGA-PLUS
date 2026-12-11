@@ -1,0 +1,193 @@
+import inter_structs::*;
+import stream_frame_structs::stream_frame_header_info;
+
+module payload_splitter #(
+    parameter unsigned C_AXIS_DATA_WIDTH = 512,
+    parameter unsigned C_AXIS_TUSER_WIDTH = 128
+) (
+    input axis_aclk,
+    input axis_resetn,
+
+    input [C_AXIS_DATA_WIDTH-1:0] s_axis_tdata,
+    input [C_AXIS_DATA_WIDTH/8-1:0] s_axis_tkeep,
+    input quic_summary_header s_axis_tuser,
+    input stream_frame_header_info s_axis_stream_header,
+    input s_axis_tvalid,
+    output s_axis_tready,
+    input s_axis_tlast,
+
+    output [C_AXIS_DATA_WIDTH-1:0] m_axis_tdata,
+    output [C_AXIS_DATA_WIDTH/8-1:0] m_axis_tkeep,
+    output quic_summary_header m_axis_tuser,
+    output stream_frame_header_info m_axis_stream_header,
+    output m_axis_tvalid,
+    input m_axis_tready,
+    output m_axis_tlast
+);
+    wire [7:0] s_axis_tkeep_bytes = $countones(s_axis_tkeep);
+    wire [C_AXIS_DATA_WIDTH-1:0] s_axis_tkeep_extended;
+    for(genvar i = 0; i < C_AXIS_DATA_WIDTH/8; i++) begin : extend_input_tkeep
+        assign s_axis_tkeep_extended[i*8+7:i*8] = {8{s_axis_tkeep[i]}};
+    end
+    wire [C_AXIS_DATA_WIDTH-1:0] s_axis_tdata_filtered =
+        s_axis_tdata & s_axis_tkeep_extended;
+
+    reg ready_for_input_packet;
+    reg is_new_input_packet;
+
+    stream_frame_header_info stream_header_reg;
+    quic_summary_header quic_header_reg;
+    reg [15:0] payload_bytes_left_to_send;
+    reg [15:0] payload_bytes_sent;
+
+    wire stream_frame_header_info stream_header = ready_for_input_packet ? s_axis_stream_header : stream_header_reg;
+    wire quic_summary_header quic_header = ready_for_input_packet ? s_axis_tuser : quic_header_reg;
+
+    localparam unsigned BUFFER_SIZE = C_AXIS_DATA_WIDTH*2;
+    localparam unsigned MTU = 1500;
+
+    // Compute length of 1-RTT and stream header.
+    wire [2:0] packet_number_len = quic_header.quic_packet_number <= 8'hff
+        ? 1 : quic_header.quic_packet_number <= 16'hffff
+        ? 2 : quic_header.quic_packet_number <= 24'hffffff
+        ? 3 : 4;
+
+
+    // Assume the length field will fit into a 2-byte unsigned integer.
+    // Given the target MTU is 1500, this will never be an underestimate.
+    // Also assume the offset is two bytes.
+    wire [7:0] segment_stream_header_length = stream_header.stream_id_size + 4 + 1;
+
+    wire [7:0] quic_headers_len = 
+        quic_header.quic_dcid_length + packet_number_len + 1 // 1-RTT fields
+        + segment_stream_header_length;
+
+    wire [15:0] max_segment_payload_bytes = MTU - quic_headers_len - $bits(udp_header)/8;
+    wire [15:0] segment_payload_bytes =
+        max_segment_payload_bytes > payload_bytes_left_to_send ? payload_bytes_left_to_send : max_segment_payload_bytes;
+    wire is_last_segment = payload_bytes_left_to_send <= max_segment_payload_bytes;
+
+    wire stream_frame_header_info segment_stream_header = '{
+        is_valid: '1,
+        // Far away TODO: In theory don't always need to specify these.
+        // In practice we always will, since this offload is complicated enough anyway.
+        has_offset: '1,
+        has_len: '1,
+        is_last: '0, // TODO get this RIGHT
+        stream_id: stream_header.stream_id,
+        offset: payload_bytes_sent,
+        length: segment_payload_bytes,
+        stream_id_and_offset_size: '0, // just used in this module
+        stream_id_size: '0 // just used in this module
+    };
+
+    wire quic_summary_header segment_quic_header = '{
+        src_mac: quic_header.src_mac,
+        dst_mac: quic_header.dst_mac,
+        src_addr: quic_header.src_addr,
+        dst_addr: quic_header.dst_addr,
+        src_port: quic_header.src_port,
+        dst_port: quic_header.dst_port,
+        dscp: quic_header.dscp,
+        ecn: quic_header.ecn,
+        ttl: quic_header.ttl,
+        payload_length: segment_payload_bytes + segment_stream_header_length,
+        identification: quic_header.identification,
+        order_id: quic_header.order_id,
+        quic_packet_number: quic_header.quic_packet_number, // TODO: Offset with each segment
+        quic_dcid: quic_header.quic_dcid,
+        quic_dcid_length: quic_header.quic_dcid_length
+    };
+    assign m_axis_tuser = segment_quic_header;
+    assign m_axis_stream_header = segment_stream_header;
+
+    reg [BUFFER_SIZE-1:0] payload_buf;
+    reg [7:0] payload_buf_size;
+    reg [15:0] bytes_sent_in_segment;
+    wire [15:0] bytes_sendable = segment_payload_bytes - bytes_sent_in_segment;
+
+    assign m_axis_tdata = payload_buf[C_AXIS_DATA_WIDTH-1:0];
+
+    assign s_axis_tready = (!is_new_input_packet || ready_for_input_packet)
+        && (m_axis_tready || payload_buf_size <= C_AXIS_DATA_WIDTH/8);
+
+    wire insert_into_output_buf = s_axis_tvalid && s_axis_tready;
+    wire take_from_output_buf = m_axis_tvalid && m_axis_tready;
+    assign m_axis_tvalid = (payload_buf_size >= C_AXIS_DATA_WIDTH/8) || (m_axis_tlast && payload_buf_size > 0);
+
+    // m_axis_tlast and m_axis_tvalid_bytes are where the actual segmentation
+    // occur.
+
+    wire [7:0] payload_buf_size_after_take = payload_buf_size - take_from_output_buf*(C_AXIS_DATA_WIDTH/8);
+
+    // This is the last transfer if we can send at most one more transfer of
+    // data, or if we have had all the input data and we're about to empty the
+    // buffer.
+    assign m_axis_tlast = bytes_sendable <= C_AXIS_DATA_WIDTH/8
+        || (is_last_segment && (payload_buf_size <= C_AXIS_DATA_WIDTH/8));
+    wire [7:0] m_axis_tvalid_bytes = m_axis_tlast ? bytes_sendable : C_AXIS_DATA_WIDTH/8;
+    assign m_axis_tkeep = (1 << m_axis_tvalid_bytes) - 1;
+
+
+    // Buffer incoming data, and shift it out into MTU sized packets.
+    // We can afford a couple of bubbles (tready == 0) for each packet but need
+    // to average 1 cycle per transfer.
+
+    // Plan is that during a packet we shift out complete blocks of data each
+    // cycle and accept new data.
+    // At the end of a packet, a partial block of data payload_bytes_sentneeds to be shifted out.
+    // If this is the case, we do NOT allow input data as then the input data
+    // needs an extra variable shift which can introduce too much delay.
+    
+    always_ff @(posedge axis_aclk) begin
+        if(!axis_resetn) begin
+            payload_buf <= '0;
+            payload_buf_size <= '0;
+            is_new_input_packet <= '1;
+            ready_for_input_packet <= '1;
+            bytes_sent_in_segment <= '0;
+            payload_bytes_left_to_send <= '0;
+            payload_bytes_sent <= '0;
+            stream_header_reg <= '0;
+            quic_header_reg <= '0;
+        end else begin
+            if(s_axis_tvalid && s_axis_tready) begin
+                is_new_input_packet <= s_axis_tlast;
+
+                if(ready_for_input_packet) begin
+                    quic_header_reg <= quic_header;
+                    stream_header_reg <= stream_header;
+                    payload_bytes_left_to_send <= stream_header.has_len
+                        ? stream_header.length : (quic_header.payload_length - stream_header.stream_id_and_offset_size - 1);
+                    payload_bytes_sent <= '0;
+
+                    ready_for_input_packet <= '0;
+                end
+            end
+
+            // Detect the last transfer of the last segment occuring
+            if(is_last_segment && m_axis_tvalid && m_axis_tready) begin
+                payload_buf <= '0;
+                ready_for_input_packet <= '1;
+            end
+
+            if(m_axis_tlast && m_axis_tvalid) begin
+                // No input transfer when making last output transfer.
+                if(m_axis_tready) begin
+                    payload_buf <= payload_buf >> m_axis_tvalid_bytes*8;
+                    payload_buf_size <= payload_buf_size - m_axis_tvalid_bytes;
+                    bytes_sent_in_segment <= '0;
+                    payload_bytes_left_to_send <= payload_bytes_left_to_send - segment_payload_bytes;
+                    payload_bytes_sent <= payload_bytes_sent + segment_payload_bytes;
+                end
+            end else begin
+                payload_buf <= (payload_buf >> (take_from_output_buf*C_AXIS_DATA_WIDTH))
+                    | (insert_into_output_buf*(s_axis_tdata_filtered << payload_buf_size_after_take*8));
+
+                payload_buf_size <= payload_buf_size_after_take + insert_into_output_buf*s_axis_tkeep_bytes;
+                bytes_sent_in_segment <= bytes_sent_in_segment + take_from_output_buf*(C_AXIS_DATA_WIDTH/8);
+                
+            end
+        end
+    end
+endmodule

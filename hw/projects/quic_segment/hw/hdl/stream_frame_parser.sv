@@ -75,7 +75,9 @@ module stream_frame_parser #(
         is_last: is_last,
         stream_id: stream_id,
         offset: has_offset ? stream_data_offset : 'hdeadbeef,
-        length: has_len ? stream_data_length : 'hdeadbeef
+        length: has_len ? stream_data_length : 'hdeadbeef,
+        stream_id_size: post_stream_id_offset - 1,
+        stream_id_and_offset_size: post_offset_offset - 1
     };
 
     varint_parse #(
