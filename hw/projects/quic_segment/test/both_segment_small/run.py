@@ -69,8 +69,14 @@ for type in range(0x08, 0x10):
     pkt.time = ((1*(1e-8)) + (1e-6))
     pkts_sent.append(pkt)
 
+    to_expect = pkt.copy()
+    to_expect[UDP].chksum = 0
+    to_expect[IP].chksum = 0
+    pkts_expected.append(to_expect)
+
+
 nftest_send_single(pkts_sent)
-#nftest_expect_single(pkts_expected)
+nftest_expect_single(pkts_expected)
 
 nftest_barrier()
 nftest_finish([])

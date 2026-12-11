@@ -5,7 +5,9 @@
 ../hw/hdl/quic_segment.sv
 ../hw/hdl/varint_parse.sv
 ../hw/hdl/varint_pack.sv
-../hw/hdl/segmentor.sv
+../hw/hdl/stream_frame_structs.sv
+../hw/hdl/stream_frame_parser.sv
+../hw/hdl/stream_frame_reconstructor.sv
 ../hw/hdl/take_start_buf.sv
 ../hw/hdl/add_start_buf.sv
 ../hw/hdl/top_sim.v
