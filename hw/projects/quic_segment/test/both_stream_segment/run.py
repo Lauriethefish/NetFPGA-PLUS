@@ -56,7 +56,7 @@ nftest_start()
 pkts_expected = []
 pkts_sent = []
 mtu = 1500
-jumbo_mtu = 65536
+jumbo_mtu = 65535
 
 # Segments the payload in a way that should match what the SystemVerilog module
 # does.
@@ -65,7 +65,7 @@ def segment_payload_to_mtu(payload, headers, pkts_expected):
 
 random.seed(0)
 current_length = 1
-for _ in range(0, 4000):
+while True:
     # Compute random length first, as otherwise if we generate random streamids/
     # offsets across the whole range, most of them will be encoded as 8 bytes
     # long.
@@ -86,12 +86,13 @@ for _ in range(0, 4000):
     pkt = pkt/QUIC_1RTT(DstConnID="ABCDEFGH", PacketNumber=packet_number)
     pkt = pkt/QUIC_STREAM(StreamID=streamid, Offset=offset, Length=current_length, Type=type)
 
-    print(f"Packet number: {packet_number}, type: {type:02x}, length: {current_length:04x}, streamID: {streamid:08x}, offset: {offset:08x}")
     pkt = pkt/Raw([packet_number % 256] * current_length)
     pkt.time = ((1*(1e-8)) + (1e-6))
 
-    if len(bytes(pkt)) > jumbo_mtu:
+    if len(bytes(pkt)) == jumbo_mtu:
         break
+    print(f"Packet number: {packet_number}, type: {type:02x}, length: {current_length:04x}, streamID: {streamid:08x}, offset: {offset:08x}")
+    print(f"Total len: {len(bytes(pkt))}")
 
     pkts_sent.append(pkt)
 

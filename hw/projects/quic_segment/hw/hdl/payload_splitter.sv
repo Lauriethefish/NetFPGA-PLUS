@@ -109,11 +109,13 @@ module payload_splitter #(
     assign m_axis_tdata = payload_buf[C_AXIS_DATA_WIDTH-1:0];
 
     assign s_axis_tready = (!is_new_input_packet || ready_for_input_packet)
-        && (m_axis_tready || payload_buf_size <= C_AXIS_DATA_WIDTH/8);
+        && (m_axis_tready || payload_buf_size <= C_AXIS_DATA_WIDTH/8)
+        // Prevent in-transfer while making the last out-transfer
+        && !(m_axis_tready && m_axis_tlast && m_axis_tvalid);
 
     wire insert_into_output_buf = s_axis_tvalid && s_axis_tready;
     wire take_from_output_buf = m_axis_tvalid && m_axis_tready;
-    assign m_axis_tvalid = (payload_buf_size >= C_AXIS_DATA_WIDTH/8) || (m_axis_tlast && payload_buf_size > 0);
+    assign m_axis_tvalid = (payload_buf_size >= C_AXIS_DATA_WIDTH/8) || (m_axis_tlast && (payload_buf_size >= bytes_sendable) && payload_buf_size > 0);
 
     // m_axis_tlast and m_axis_tvalid_bytes are where the actual segmentation
     // occur.
@@ -166,20 +168,19 @@ module payload_splitter #(
             end
 
             // Detect the last transfer of the last segment occuring
-            if(is_last_segment && m_axis_tvalid && m_axis_tready) begin
+            if(is_last_segment && m_axis_tvalid && m_axis_tready
+            && payload_buf_size <= C_AXIS_DATA_WIDTH/8) begin
                 payload_buf <= '0;
                 ready_for_input_packet <= '1;
             end
 
-            if(m_axis_tlast && m_axis_tvalid) begin
-                // No input transfer when making last output transfer.
-                if(m_axis_tready) begin
-                    payload_buf <= payload_buf >> m_axis_tvalid_bytes*8;
-                    payload_buf_size <= payload_buf_size - m_axis_tvalid_bytes;
-                    bytes_sent_in_segment <= '0;
-                    payload_bytes_left_to_send <= payload_bytes_left_to_send - segment_payload_bytes;
-                    payload_bytes_sent <= payload_bytes_sent + segment_payload_bytes;
-                end
+            // No input transfer when making last output transfer.
+            if(m_axis_tlast && m_axis_tvalid && m_axis_tready) begin
+                payload_buf <= payload_buf >> m_axis_tvalid_bytes*8;
+                payload_buf_size <= payload_buf_size - m_axis_tvalid_bytes;
+                bytes_sent_in_segment <= '0;
+                payload_bytes_left_to_send <= payload_bytes_left_to_send - segment_payload_bytes;
+                payload_bytes_sent <= payload_bytes_sent + segment_payload_bytes;
             end else begin
                 payload_buf <= (payload_buf >> (take_from_output_buf*C_AXIS_DATA_WIDTH))
                     | (insert_into_output_buf*(s_axis_tdata_filtered << payload_buf_size_after_take*8));
