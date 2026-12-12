@@ -72,8 +72,8 @@ update_ip_catalog
 # Project Structure & IP Build
 #####################################
 
-read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/lib/common/hdl/inter_structs.sv"
-read_verilog -sv "./hdl/ip_header_calc.sv"
+read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/inter_structs.sv"
+read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/ip_header_calc.sv"
 read_verilog -sv "./hdl/udp_splitter.sv"
 read_verilog -sv "./hdl/udp_segmentor.sv"
 

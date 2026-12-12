@@ -1,6 +1,6 @@
 --top top_tb
-../../../lib/common/hdl/inter_structs.sv
-../../udp_segmentation/hw/hdl/ip_header_calc.sv
+../../../quic_common/inter_structs.sv
+../../../quic_common/ip_header_calc.sv
 ../hw/hdl/quic_payload_protect.sv
 ../hw/hdl/quic_encrypt_single.sv
 ../hw/hdl/quic_encrypt.sv

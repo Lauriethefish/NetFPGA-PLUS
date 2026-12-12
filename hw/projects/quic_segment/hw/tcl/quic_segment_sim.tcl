@@ -76,7 +76,7 @@ generate_target all [get_ips quic_segment_axis_sim_record_ip0]
 # Project Structure & IP Build
 #####################################
 
-read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/lib/common/hdl/inter_structs.sv"
+read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/inter_structs.sv"
 read_verilog -sv "$::env(NF_DESIGN_DIR)/hw/hdl/take_start_buf.sv"
 read_verilog -sv "$::env(NF_DESIGN_DIR)/hw/hdl/add_start_buf.sv"
 read_verilog -sv "$::env(NF_DESIGN_DIR)/hw/hdl/header_reconstructor.sv"
@@ -107,7 +107,7 @@ update_compile_order -fileset sim_1
 
 unset -nocomplain env(PYTHONPATH)
 unset -nocomplain env(PYTHONHOME)
-set env(PYTHONPATH) ".:$::env(NFPLUS_FOLDER)/tools/scripts/:$::env(NFPLUS_FOLDER)/tools/scripts/NFTest"
+set env(PYTHONPATH) ".:$::env(NFPLUS_FOLDER)/tools/scripts/:$::env(NFPLUS_FOLDER)/tools/scripts/NFTest:$::env(NF_DESIGN_DIR)/test"
 # run.py is a child process: return elaboration settings through a file rather
 # than attempting to change the parent Vivado process's environment.
 set sim_parameters_file [file normalize "$::env(NF_DESIGN_DIR)/test/sim_parameters.sim"]

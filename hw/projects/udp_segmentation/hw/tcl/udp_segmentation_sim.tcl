@@ -82,8 +82,8 @@ generate_target all [get_ips nf_mac_attachment_ip]
 # Project Structure & IP Build
 #####################################
 
-read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/lib/common/hdl/inter_structs.sv"
-read_verilog -sv "$::env(NF_DESIGN_DIR)/hw/hdl/ip_header_calc.sv"
+read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/inter_structs.sv"
+read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/ip_header_calc.sv"
 read_verilog -sv "$::env(NF_DESIGN_DIR)/hw/hdl/udp_splitter.sv"
 read_verilog -sv "$::env(NF_DESIGN_DIR)/hw/hdl/udp_segmentor.sv"
 read_verilog "$::env(NF_DESIGN_DIR)/hw/hdl/top_sim.v"

@@ -1,5 +1,5 @@
 --top top_tb
-../../../lib/common/hdl/inter_structs.sv
+../../../quic_common/inter_structs.sv
 ../hw/hdl/header_extractor.sv
 ../hw/hdl/header_reconstructor.sv
 ../hw/hdl/quic_segment.sv

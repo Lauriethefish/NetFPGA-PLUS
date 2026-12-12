@@ -38,7 +38,7 @@ set top_module_file [file normalize ./hdl/quic_segment.sv]
 create_project -name ${top} -force -dir ${proj_dir} -part ${device}
 set_property source_mgmt_mode DisplayOnly [current_project]
 set_property top ${top} [current_fileset]
-read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/lib/common/hdl/inter_structs.sv"
+read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/inter_structs.sv"
 read_verilog -sv ./hdl/header_extractor.sv
 read_verilog -sv ${top_module_file}
 update_compile_order -fileset sources_1

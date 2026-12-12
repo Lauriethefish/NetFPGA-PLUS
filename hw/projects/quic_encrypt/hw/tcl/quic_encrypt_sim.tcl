@@ -113,8 +113,8 @@ read_vhdl [list \
     ${aes_gcm_src}/aes_gcm.vhd \
     ${aes_gcm_src}/gen_rtl/top_aes_gcm.vhd]
 
-read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/lib/common/hdl/inter_structs.sv"
-read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/projects/udp_segmentation/hw/hdl/ip_header_calc.sv"
+read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/inter_structs.sv"
+read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/ip_header_calc.sv"
 read_verilog -sv "$::env(NF_DESIGN_DIR)/hw/hdl/quic_payload_protect.sv"
 read_verilog -sv "$::env(NF_DESIGN_DIR)/hw/hdl/quic_encrypt_single.sv"
 read_verilog -sv "$::env(NF_DESIGN_DIR)/hw/hdl/quic_encrypt.sv"
