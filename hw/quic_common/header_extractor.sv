@@ -38,6 +38,7 @@ module header_extractor #(
     wire [TOTAL_HEADER_BYTES*8-1:0] headers_buf;
     wire [7:0] headers_buf_size;
 
+
     wire [TOTAL_HEADER_BYTES*8-1:0] headers_rev = {<<8{headers_buf}};
     wire udp_header udp_header = headers_rev[TOTAL_HEADER_BYTES*8-1:TOTAL_HEADER_BYTES*8-$bits(udp_header)];
     wire ether_header ether_header = udp_header.ether;
@@ -86,6 +87,21 @@ module header_extractor #(
     wire [7:0] full_headers_len = 8'($bits(udp_header)/8
         + 1 + quic_dcid_length_bytes + quic_packet_number_length_bytes);
 
+    // Check lengths as specified in the IP and UDP headers
+    // Check the full length of the datagram is at least as long as the headers.
+    // For sanity, make sure the header form is correct
+    // NB some of these bits can't traverse the pipeline right now, shouldn't
+    // be too hard to add them to the summary header.
+    wire [15:0] tuser_len = s_axis_tuser[15:0];
+    wire ipv4_header_length_valid = ipv4_header.total_length == (tuser_len - $bits(ether_header)/8);
+    wire udp_header_length_valid = udp_header.length == (tuser_len - $bits(ipv4_header)/8 - $bits(ether_header)/8);
+    wire quic_packet_type_valid = quic_packet_type[7:2] == 8'b010000;
+
+    wire headers_valid = ipv4_header_length_valid
+        && udp_header_length_valid
+        && tuser_len >= full_headers_len
+        && quic_packet_type_valid;
+
     take_start_buf #(
         .MAX_HEADER_BYTES (TOTAL_HEADER_BYTES),
         .C_AXIS_DATA_WIDTH(C_AXIS_DATA_WIDTH)
@@ -99,6 +115,7 @@ module header_extractor #(
         .s_axis_tkeep         (s_axis_tkeep),
         .s_axis_tdata         (s_axis_tdata),
         .s_axis_headers_size  (full_headers_len),
+        .s_axis_headers_valid (headers_valid),
         .m_axis_tvalid        (m_axis_tvalid),
         .m_axis_tlast         (m_axis_tlast),
         .m_axis_tready        (m_axis_tready),
