@@ -77,12 +77,13 @@ generate_target all [get_ips quic_segment_axis_sim_record_ip0]
 #####################################
 
 read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/inter_structs.sv"
-read_verilog -sv "$::env(NF_DESIGN_DIR)/hw/hdl/take_start_buf.sv"
-read_verilog -sv "$::env(NF_DESIGN_DIR)/hw/hdl/add_start_buf.sv"
-read_verilog -sv "$::env(NF_DESIGN_DIR)/hw/hdl/header_reconstructor.sv"
-read_verilog -sv "$::env(NF_DESIGN_DIR)/hw/hdl/header_extractor.sv"
-read_verilog -sv "$::env(NF_DESIGN_DIR)/hw/hdl/varint_pack.sv"
-read_verilog -sv "$::env(NF_DESIGN_DIR)/hw/hdl/varint_parse.sv"
+read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/take_start_buf.sv"
+read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/add_start_buf.sv"
+read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/header_reconstructor.sv"
+read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/header_extractor.sv"
+read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/varint_pack.sv"
+read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/varint_parse.sv"
+
 read_verilog -sv "$::env(NF_DESIGN_DIR)/hw/hdl/stream_frame_structs.sv"
 read_verilog -sv "$::env(NF_DESIGN_DIR)/hw/hdl/stream_frame_parser.sv"
 read_verilog -sv "$::env(NF_DESIGN_DIR)/hw/hdl/stream_frame_reconstructor.sv"

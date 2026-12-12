@@ -1,15 +1,15 @@
 --top top_tb
 ../../../quic_common/inter_structs.sv
-../hw/hdl/header_extractor.sv
-../hw/hdl/header_reconstructor.sv
+../../../quic_common/header_extractor.sv
+../../../quic_common/header_reconstructor.sv
+../../../quic_common/varint_parse.sv
+../../../quic_common/varint_pack.sv
+../../../quic_common/take_start_buf.sv
+../../../quic_common/add_start_buf.sv
 ../hw/hdl/quic_segment.sv
-../hw/hdl/varint_parse.sv
-../hw/hdl/varint_pack.sv
 ../hw/hdl/stream_frame_structs.sv
 ../hw/hdl/stream_frame_parser.sv
 ../hw/hdl/stream_frame_reconstructor.sv
 ../hw/hdl/payload_splitter.sv
-../hw/hdl/take_start_buf.sv
-../hw/hdl/add_start_buf.sv
 ../hw/hdl/top_sim.v
 ../hw/hdl/top_tb.v
