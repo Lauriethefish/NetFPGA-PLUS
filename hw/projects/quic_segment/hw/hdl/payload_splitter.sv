@@ -184,7 +184,7 @@ module payload_splitter #(
 
             // Detect the last transfer of the last segment occuring
             if(is_last_segment && m_axis_tvalid && m_axis_tready
-            && payload_buf_size <= C_AXIS_DATA_WIDTH/8) begin
+            && m_axis_tlast) begin
                 payload_buf <= '0;
                 ready_for_input_packet <= '1;
             end
