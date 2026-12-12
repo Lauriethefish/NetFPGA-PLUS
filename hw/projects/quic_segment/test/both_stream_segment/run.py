@@ -58,14 +58,63 @@ pkts_sent = []
 mtu = 1500
 jumbo_mtu = 65535
 
-# Segments the payload in a way that should match what the SystemVerilog module
-# does.
-def segment_payload_to_mtu(payload, headers, pkts_expected):
-    pass
+# Segments the payload according to the same strategy as the SystemVerilog
+# module, that is:
+# - Segments have size of exactly the MTU or less for the last segment.
+# - Segments do not store length in their STREAM frame, only offset.
+# - 0 offset is not stored.
+def segment_payload_to_mtu(
+        preQuicHeaders,
+        dstConnID,
+        initialPacketNumber,
+        streamID,
+        offset,
+        payload,
+        type,
+        to_expect
+):
+    hasOffset = type & 0x4
+    isLastInStream = type & 0x1
+    if not hasOffset:
+        offset = 0
+
+    
+    payload_bytes_sent = 0
+    current_packet_no = initialPacketNumber
+    while payload_bytes_sent < len(payload):
+        headers = preQuicHeaders.copy()
+        headers = headers/QUIC_1RTT(DstConnID=dstConnID, PacketNumber=current_packet_no)
+        current_offset = offset + payload_bytes_sent
+
+        # Make temporary header to compute length of headers and therefore
+        # determine the payload length.
+        segmentType = 0x8 | (0x4 if current_offset != 0 else 0)
+        tmp = QUIC_STREAM(StreamID=streamID, Offset=current_offset, Type=segmentType)
+        total_headers_len = len(bytes(tmp)) + len(bytes(headers))
+        max_payload = mtu - total_headers_len
+        limited_payload = min(len(payload) - payload_bytes_sent, max_payload)
+
+        is_last_segment = limited_payload + payload_bytes_sent == len(payload)
+
+        # Determine whether to send an offset (never send 0 offset), and whether
+        # this is the last STREAM frame in the stream.
+        segmentType = segmentType | (0x1 if is_last_segment and isLastInStream else 0)
+
+        print(f"Segment, packet no.: {current_packet_no:16x}, offset: {current_offset:16x}, type: {segmentType}, payload bytes sent: {payload_bytes_sent}")
+        headers = headers/QUIC_STREAM(StreamID=streamID, Offset=current_offset, Type=segmentType)
+        pkt = headers/Raw(payload[payload_bytes_sent:(payload_bytes_sent+limited_payload)])
+        pkt[UDP].chksum = 0
+        pkt[IP].chksum = 0
+        pkt.time = ((1*(1e-8)) + (1e-6))
+        to_expect.append(pkt)
+
+        payload_bytes_sent += limited_payload
+        current_packet_no += 1
+    
 
 random.seed(0)
 current_length = 1
-while True:
+for _ in range(0, 4000):
     # Compute random length first, as otherwise if we generate random streamids/
     # offsets across the whole range, most of them will be encoded as 8 bytes
     # long.
@@ -82,11 +131,13 @@ while True:
     offset = 0
     type = (packet_number % 8) + 0x08
 
-    pkt = Ether(src=SA, dst=DA)/IP(src=SRC_IP, dst=DST_IP, ttl=TTL, id=1)/UDP(sport=8080, dport=4040)
+    udp_headers = Ether(src=SA, dst=DA)/IP(src=SRC_IP, dst=DST_IP, ttl=TTL, id=1)/UDP(sport=8080, dport=4040)
+    pkt = udp_headers.copy()
     pkt = pkt/QUIC_1RTT(DstConnID="ABCDEFGH", PacketNumber=packet_number)
     pkt = pkt/QUIC_STREAM(StreamID=streamid, Offset=offset, Length=current_length, Type=type)
 
-    pkt = pkt/Raw([packet_number % 256] * current_length)
+    payload = [packet_number % 256] * current_length
+    pkt = pkt/Raw(payload)
     pkt.time = ((1*(1e-8)) + (1e-6))
 
     if len(bytes(pkt)) == jumbo_mtu:
@@ -95,12 +146,10 @@ while True:
     print(f"Total len: {len(bytes(pkt))}")
 
     pkts_sent.append(pkt)
-
-    #to_expect = pkt.copy()
-    #to_expect[UDP].chksum = 0
-    #to_expect[IP].chksum = 0
-    #pkts_expected.append(to_expect)
     current_length += 1
+
+    segment_payload_to_mtu(udp_headers, "ABCDEFGH", packet_number, streamid, offset, payload, type, pkts_expected)
+
 
 #pkts_sent = pkts_sent[0:7]
 #pkts_expected = pkts_expected[0:7]
