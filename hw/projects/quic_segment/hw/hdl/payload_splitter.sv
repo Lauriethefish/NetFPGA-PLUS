@@ -135,7 +135,7 @@ module payload_splitter #(
 
     wire [7:0] payload_buf_size_after_take = payload_buf_size - take_from_output_buf*(C_AXIS_DATA_WIDTH/8);
 
-    // This is the last transfer if we can send at most one more transfer of
+    // This is the last transfer in the segment if we can send at most one more transfer of
     // data, or if we have had all the input data and we're about to empty the
     // buffer.
     assign m_axis_tlast = bytes_sendable <= C_AXIS_DATA_WIDTH/8
@@ -183,8 +183,13 @@ module payload_splitter #(
             end
 
             // Detect the last transfer of the last segment occuring
-            if(is_last_segment && m_axis_tvalid && m_axis_tready
-            && m_axis_tlast) begin
+            // Alternatively, for 0-length packets, permit reset if we have
+            // got the headers (so we're not reading the first transfer)
+            // and there's nothing left to send.
+            if((is_last_segment && m_axis_tvalid && m_axis_tready
+            && m_axis_tlast)
+            || (is_last_segment && !ready_for_input_packet &&
+                payload_bytes_left_to_send == 0)) begin
                 payload_buf <= '0;
                 ready_for_input_packet <= '1;
             end
