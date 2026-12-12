@@ -114,7 +114,11 @@ def segment_payload_to_mtu(
 
 random.seed(0)
 current_length = 1
-for _ in range(0, 4000):
+for i in range(0, 5000):
+    # Send some smaller packets and some close to jumbo_mtu
+    if i == 4000:
+        current_length = jumbo_mtu - 2000
+
     # Compute random length first, as otherwise if we generate random streamids/
     # offsets across the whole range, most of them will be encoded as 8 bytes
     # long.
@@ -127,20 +131,20 @@ for _ in range(0, 4000):
     offset_length = 1 << random.randint(0, 3)
     streamid = random.randint(0, 2**(streamid_length*8-2)-1)
 
-    # TODO will assume each starts at 0 for now.
-    offset = 0
+    offset = random.randint(0, min(2**(offset_length*8-2)-1, 2**62-jumbo_mtu))
     type = (packet_number % 8) + 0x08
 
     udp_headers = Ether(src=SA, dst=DA)/IP(src=SRC_IP, dst=DST_IP, ttl=TTL, id=1)/UDP(sport=8080, dport=4040)
     pkt = udp_headers.copy()
-    pkt = pkt/QUIC_1RTT(DstConnID="ABCDEFGH", PacketNumber=packet_number)
+    dstConnID = "ABCDEFGH"
+    pkt = pkt/QUIC_1RTT(DstConnID=dstConnID, PacketNumber=packet_number)
     pkt = pkt/QUIC_STREAM(StreamID=streamid, Offset=offset, Length=current_length, Type=type)
 
     payload = [packet_number % 256] * current_length
     pkt = pkt/Raw(payload)
     pkt.time = ((1*(1e-8)) + (1e-6))
 
-    if len(bytes(pkt)) == jumbo_mtu:
+    if len(bytes(pkt)) >= jumbo_mtu:
         break
     print(f"Packet number: {packet_number}, type: {type:02x}, length: {current_length:04x}, streamID: {streamid:08x}, offset: {offset:08x}")
     print(f"Total len: {len(bytes(pkt))}")
@@ -148,7 +152,7 @@ for _ in range(0, 4000):
     pkts_sent.append(pkt)
     current_length += 1
 
-    segment_payload_to_mtu(udp_headers, "ABCDEFGH", packet_number, streamid, offset, payload, type, pkts_expected)
+    segment_payload_to_mtu(udp_headers, dstConnID, packet_number, streamid, offset, payload, type, pkts_expected)
 
 
 #pkts_sent = pkts_sent[0:7]

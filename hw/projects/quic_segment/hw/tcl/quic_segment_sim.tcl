@@ -116,9 +116,8 @@ set env(NFTEST_SIM_PARAMETERS) $sim_parameters_file
 file delete -force $sim_parameters_file
 set saved_dir [pwd]
 cd $::env(NF_DESIGN_DIR)/test
-set output [exec $::env(PYTHON_BNRY) $::env(NF_DESIGN_DIR)/test/${test_name}/run.py]
+exec $::env(PYTHON_BNRY) $::env(NF_DESIGN_DIR)/test/${test_name}/run.py >@stdout 2>@stderr
 cd $saved_dir
-puts $output
 
 # Parameters are configured by nftest_set_sim_parameters() in run.py. Treat
 # each line as data, not Tcl code, and apply overrides before elaboration.

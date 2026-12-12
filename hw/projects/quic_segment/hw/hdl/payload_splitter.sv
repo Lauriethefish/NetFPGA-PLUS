@@ -48,7 +48,7 @@ module payload_splitter #(
     localparam unsigned MTU = 1500;
 
     // Compute length of 1-RTT and stream header.
-    wire [61:0] stream_offset = (stream_header.has_offset ? 0 : stream_header.offset)
+    wire [61:0] stream_offset = (stream_header.has_offset ? stream_header.offset : 0)
         + payload_bytes_sent;
     wire [4:0] stream_offset_length = stream_offset == 0 ? 0 :
         stream_offset < (1 << (8*1-2)) ? 1 :
