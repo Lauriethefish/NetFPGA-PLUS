@@ -24,6 +24,11 @@ module take_start_buf
     // immediately for convenience.
     input [7:0] s_axis_headers_size,
 
+    // If set to 1 on the first transfer, the packet will traverse the
+    // take_start_buf and exit on the master port.
+    // If set to 0, then the packet will be voided.
+    input s_axis_headers_valid,
+
     output m_axis_tvalid,
     output m_axis_tlast,
     input m_axis_tready,
@@ -38,6 +43,7 @@ module take_start_buf
     reg [OUTPUT_BUF_SIZE-1:0] output_buf;
     reg [7:0] output_buf_size;
     reg output_buf_flushed;
+    reg voiding_packet;
 
     reg [MAX_HEADER_BYTES*8-1:0] buffered_headers_reg;
     
@@ -57,7 +63,7 @@ module take_start_buf
     endgenerate
 
     assign s_axis_tready = (m_axis_tready || 
-        output_buf_size <= C_AXIS_DATA_WIDTH/8)
+        output_buf_size <= C_AXIS_DATA_WIDTH/8 || voiding_packet)
             // For new input packets, require that the output has been
             // fully flushed.
             // Note we can't just check the output buf is empty
@@ -74,7 +80,8 @@ module take_start_buf
     assign m_axis_tdata = output_buf[C_AXIS_DATA_WIDTH-1:0];
     assign m_axis_tvalid = (m_axis_tlast ||
         output_buf_size >= C_AXIS_DATA_WIDTH/8) 
-        && buffered_headers_size >= headers_size;
+        && buffered_headers_size >= headers_size
+        && !voiding_packet;
 
     assign m_axis_tlast = is_new_packet && output_buf_size <= C_AXIS_DATA_WIDTH/8
         && buffered_headers_size > 0;
@@ -90,8 +97,11 @@ module take_start_buf
     wire [C_AXIS_DATA_WIDTH-1:0] s_axis_tdata_filtered =
         s_axis_tdata & s_axis_tkeep_extended;
 
+    wire invalid_input_data = voiding_packet || (is_new_packet && !s_axis_headers_valid);
+
     always_ff @(posedge axis_aclk) begin
-        if(!axis_resetn || (m_axis_tlast && m_axis_tready && m_axis_tvalid)) begin
+        if(!axis_resetn || (m_axis_tlast && m_axis_tready && m_axis_tvalid)
+            || (invalid_input_data && s_axis_tlast && s_axis_tready && s_axis_tvalid)) begin
             buffered_headers_reg <= '0;
             buffered_headers_size <= '0;
             output_buf <= '0;
@@ -99,8 +109,9 @@ module take_start_buf
             is_new_packet <= '1;
             output_buf_flushed <= '1;
             headers_size_buf <= '0;
+            voiding_packet <= '0;
         end else begin
-            if(buffered_headers_size >= headers_size) begin
+            if(buffered_headers_size >= headers_size && !voiding_packet) begin
                 output_buf <= (output_buf >> (take_from_output_buf*C_AXIS_DATA_WIDTH) |
                     insert_into_output_buf*(OUTPUT_BUF_SIZE'(s_axis_tdata_filtered) << (output_buf_size_after_take*8)));
 
@@ -110,20 +121,26 @@ module take_start_buf
 
             if(s_axis_tready && s_axis_tvalid) begin
                 if(is_new_packet) begin
-                    headers_size_buf <= s_axis_headers_size;
+                    voiding_packet <= ~s_axis_headers_valid;
                     output_buf_flushed <= '0;
+
+                    if(s_axis_headers_valid) begin
+                        headers_size_buf <= s_axis_headers_size;
+                    end
                 end
 
-                if(buffered_headers_size < headers_size) begin
-                    // Buffer leftover data in the last headers transfer
-                    if(buffered_headers_size + s_axis_tkeep_bytes
-                        > headers_size) begin
-                        output_buf <= s_axis_tdata >> ((headers_size - buffered_headers_size)*8);
-                        output_buf_size <= (buffered_headers_size + s_axis_tkeep_bytes - headers_size);
-                    end
+                if(!voiding_packet) begin
+                    if(buffered_headers_size < headers_size) begin
+                        // Buffer leftover data in the last headers transfer
+                        if(buffered_headers_size + s_axis_tkeep_bytes
+                            > headers_size) begin
+                            output_buf <= s_axis_tdata >> ((headers_size - buffered_headers_size)*8);
+                            output_buf_size <= (buffered_headers_size + s_axis_tkeep_bytes - headers_size);
+                        end
 
-                    buffered_headers_reg <= buffered_headers_reg | (s_axis_tdata_filtered << buffered_headers_size*8);
-                    buffered_headers_size <= buffered_headers_size + s_axis_tkeep_bytes;
+                        buffered_headers_reg <= buffered_headers_reg | (s_axis_tdata_filtered << buffered_headers_size*8);
+                        buffered_headers_size <= buffered_headers_size + s_axis_tkeep_bytes;
+                    end 
                 end
 
                 is_new_packet <= s_axis_tlast;

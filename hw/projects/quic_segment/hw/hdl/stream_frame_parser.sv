@@ -46,7 +46,7 @@ module stream_frame_parser #(
     // annoying.
 
     wire [7:0] frame_type = buffered_headers[7:0];
-    wire is_stream_frame = (frame_type & 8'hf8) == 8'h08;
+    wire is_stream_frame = (frame_type & 8'hf8) == 8'h8;
     wire has_offset = frame_type[2];
     wire has_len = frame_type[1];
     wire is_last = frame_type[0];
@@ -60,10 +60,20 @@ module stream_frame_parser #(
 
     wire [$clog2(C_AXIS_DATA_WIDTH/8)-1:0] post_stream_id_offset;
     wire [$clog2(C_AXIS_DATA_WIDTH/8)-1:0] post_offset_offset;
+    // This is also the size of the header.    
     wire [$clog2(C_AXIS_DATA_WIDTH/8)-1:0] post_length_offset;
 
     wire [$clog2(C_AXIS_DATA_WIDTH/8)-1:0] post_offset_parsed_offset;
     wire [$clog2(C_AXIS_DATA_WIDTH/8)-1:0] post_length_parsed_offset;
+
+    wire have_enough_payload_bytes =
+        post_length_offset <= s_axis_tuser.payload_length;
+
+    wire length_matches = !has_len || ((stream_data_length - post_length_offset)
+        == s_axis_tuser.payload_length);
+
+    wire is_valid_for_segmentation = length_matches && have_enough_payload_bytes
+        && is_stream_frame;
 
     assign post_offset_offset = has_offset ? post_offset_parsed_offset : post_stream_id_offset;
     assign post_length_offset = has_len ? post_length_parsed_offset : post_offset_offset;
@@ -74,6 +84,7 @@ module stream_frame_parser #(
         has_len: has_len,
         is_last: is_last,
         stream_id: stream_id,
+
         offset: has_offset ? stream_data_offset : 'hdeadbeef,
         length: has_len ? stream_data_length : 'hdeadbeef,
         stream_id_size: post_stream_id_offset - 1,
@@ -120,6 +131,7 @@ module stream_frame_parser #(
         .s_axis_tkeep         (s_axis_tkeep),
         .s_axis_tdata         (s_axis_tdata),
         .s_axis_headers_size  (8'(post_length_offset)),
+        .s_axis_headers_valid (is_valid_for_segmentation),
         .m_axis_tvalid        (m_axis_tvalid),
         .m_axis_tlast         (m_axis_tlast),
         .m_axis_tready        (m_axis_tready),
