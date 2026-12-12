@@ -36,7 +36,6 @@ import logging
 logging.getLogger("scapy.runtime").setLevel(logging.ERROR)
 
 from NFTest import *
-from NFTest.QuicCryptoLib import *
 from scapy.layers.all import Ether, IP, UDP, Raw
 from scapy.layers.quic import *
 from scapy.all import *
