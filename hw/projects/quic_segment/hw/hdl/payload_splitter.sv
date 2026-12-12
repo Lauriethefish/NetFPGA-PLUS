@@ -39,6 +39,7 @@ module payload_splitter #(
     quic_summary_header quic_header_reg;
     reg [15:0] payload_bytes_left_to_send;
     reg [15:0] payload_bytes_sent;
+    reg [31:0] segment_no;
 
     wire stream_frame_header_info stream_header = ready_for_input_packet ? s_axis_stream_header : stream_header_reg;
     wire quic_summary_header quic_header = ready_for_input_packet ? s_axis_tuser : quic_header_reg;
@@ -47,19 +48,30 @@ module payload_splitter #(
     localparam unsigned MTU = 1500;
 
     // Compute length of 1-RTT and stream header.
-    wire [2:0] packet_number_len = quic_header.quic_packet_number <= 8'hff
-        ? 1 : quic_header.quic_packet_number <= 16'hffff
-        ? 2 : quic_header.quic_packet_number <= 24'hffffff
+    wire [61:0] stream_offset = (stream_header.has_offset ? 0 : stream_header.offset)
+        + payload_bytes_sent;
+    wire [4:0] stream_offset_length = stream_offset == 0 ? 0 :
+        stream_offset < (1 << (8*1-2)) ? 1 :
+        stream_offset < (1 << (8*2-2)) ? 2 :
+        stream_offset < (1 << (8*4-2)) ? 4 : 8;
+
+
+    // Do not store the length of each segment: the generated segments will
+    // just extend to the end of the datagram.
+    // The current offset is known, so we can compute its length
+    // Also account for the STREAM frame header.
+    wire [7:0] segment_stream_header_length = stream_header.stream_id_size
+        + stream_offset_length
+        + 1;
+
+    wire [31:0] segment_packet_no = quic_header.quic_packet_number + segment_no;
+    wire [2:0] segment_packet_number_len = segment_packet_no <= 8'hff
+        ? 1 : segment_packet_no <= 16'hffff
+        ? 2 : segment_packet_no <= 24'hffffff
         ? 3 : 4;
 
-
-    // Assume the length field will fit into a 2-byte unsigned integer.
-    // Given the target MTU is 1500, this will never be an underestimate.
-    // Also assume the offset is two bytes.
-    wire [7:0] segment_stream_header_length = stream_header.stream_id_size + 4 + 1;
-
     wire [7:0] quic_headers_len = 
-        quic_header.quic_dcid_length + packet_number_len + 1 // 1-RTT fields
+        quic_header.quic_dcid_length + segment_packet_number_len + 1 // 1-RTT fields
         + segment_stream_header_length;
 
     wire [15:0] max_segment_payload_bytes = MTU - quic_headers_len - $bits(udp_header)/8;
@@ -67,18 +79,19 @@ module payload_splitter #(
         max_segment_payload_bytes > payload_bytes_left_to_send ? payload_bytes_left_to_send : max_segment_payload_bytes;
     wire is_last_segment = payload_bytes_left_to_send <= max_segment_payload_bytes;
 
+
     wire stream_frame_header_info segment_stream_header = '{
         is_valid: '1,
-        // Far away TODO: In theory don't always need to specify these.
-        // In practice we always will, since this offload is complicated enough anyway.
-        has_offset: '1,
-        has_len: '1,
-        is_last: '0, // TODO get this RIGHT
+        // Never store 0 offset
+        has_offset: stream_offset > 0,
+        // Never store length: assume frame goes to the end of the datagram.
+        has_len: 0,
+        is_last: is_last_segment && stream_header.is_last,
         stream_id: stream_header.stream_id,
-        offset: payload_bytes_sent,
+        offset: stream_offset,
         length: segment_payload_bytes,
-        stream_id_and_offset_size: '0, // just used in this module
-        stream_id_size: '0 // just used in this module
+        stream_id_and_offset_size: '0,
+        stream_id_size: '0
     };
 
     wire quic_summary_header segment_quic_header = '{
@@ -94,7 +107,7 @@ module payload_splitter #(
         payload_length: segment_payload_bytes + segment_stream_header_length,
         identification: quic_header.identification,
         order_id: quic_header.order_id,
-        quic_packet_number: quic_header.quic_packet_number, // TODO: Offset with each segment
+        quic_packet_number: segment_packet_no,
         quic_dcid: quic_header.quic_dcid,
         quic_dcid_length: quic_header.quic_dcid_length
     };
@@ -151,6 +164,7 @@ module payload_splitter #(
             payload_bytes_left_to_send <= '0;
             payload_bytes_sent <= '0;
             stream_header_reg <= '0;
+            segment_no <= '0;
             quic_header_reg <= '0;
         end else begin
             if(s_axis_tvalid && s_axis_tready) begin
@@ -162,6 +176,7 @@ module payload_splitter #(
                     payload_bytes_left_to_send <= stream_header.has_len
                         ? stream_header.length : (quic_header.payload_length - stream_header.stream_id_and_offset_size - 1);
                     payload_bytes_sent <= '0;
+                    segment_no <= '0;
 
                     ready_for_input_packet <= '0;
                 end
@@ -179,6 +194,7 @@ module payload_splitter #(
                 payload_buf <= payload_buf >> m_axis_tvalid_bytes*8;
                 payload_buf_size <= payload_buf_size - m_axis_tvalid_bytes;
                 bytes_sent_in_segment <= '0;
+                segment_no <= segment_no + 1;
                 payload_bytes_left_to_send <= payload_bytes_left_to_send - segment_payload_bytes;
                 payload_bytes_sent <= payload_bytes_sent + segment_payload_bytes;
             end else begin
