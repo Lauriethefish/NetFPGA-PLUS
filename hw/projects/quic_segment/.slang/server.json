@@ -4,7 +4,8 @@
             "dirs": [
                 "hw/hdl",
                 ".slang/stubs",
-                "../../lib/common/hdl"
+                "../../lib/common/hdl",
+                "../../quic_common"
             ]
         }
     ],

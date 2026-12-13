@@ -79,13 +79,15 @@ foreach {clock_converter_name clock_converter_ratio} {
     axis_clock_converter_high_to_low 2:1
     axis_clock_converter_low_to_high 1:2
 } {
+    # Currently hardcoding TUSER width to ensure it is wide enough for the header information.
+    # In the future, may wish to somehow automatically determine the header width here.
     create_ip -name axis_clock_converter -vendor xilinx.com -library ip -version 1.1 -module_name ${clock_converter_name}
     set_property -dict [list \
         CONFIG.HAS_TKEEP {1} \
         CONFIG.HAS_TLAST {1} \
         CONFIG.IS_ACLK_ASYNC {0} \
         CONFIG.TDATA_NUM_BYTES ${datapath_width_byte} \
-        CONFIG.TUSER_WIDTH {128} \
+        CONFIG.TUSER_WIDTH {512} \
         CONFIG.ACLK_RATIO ${clock_converter_ratio} \
     ] [get_ips ${clock_converter_name}]
     generate_target all [get_ips ${clock_converter_name}]
@@ -115,8 +117,15 @@ read_vhdl [list \
 
 read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/inter_structs.sv"
 read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/ip_header_calc.sv"
+read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/take_start_buf.sv"
+read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/add_start_buf.sv"
+read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/header_reconstructor.sv"
+read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/header_extractor.sv"
+read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/inter_structs.sv"
+read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/ip_header_calc.sv"
 read_verilog -sv "$::env(NF_DESIGN_DIR)/hw/hdl/quic_payload_protect.sv"
 read_verilog -sv "$::env(NF_DESIGN_DIR)/hw/hdl/quic_encrypt_single.sv"
+read_verilog -sv "$::env(NF_DESIGN_DIR)/hw/hdl/quic_encrypt_mux.sv"
 read_verilog -sv "$::env(NF_DESIGN_DIR)/hw/hdl/quic_encrypt.sv"
 read_verilog "$::env(NF_DESIGN_DIR)/hw/hdl/top_sim.v"
 read_verilog "$::env(NF_DESIGN_DIR)/hw/hdl/top_tb.v"

@@ -7,9 +7,9 @@
 ../../../quic_common/varint_parse.sv
 ../../../quic_common/header_extractor.sv
 ../../../quic_common/header_reconstructor.sv
-
 ../hw/hdl/quic_payload_protect.sv
 ../hw/hdl/quic_encrypt_single.sv
+../hw/hdl/quic_encrypt_mux.sv
 ../hw/hdl/quic_encrypt.sv
 ../hw/hdl/top_sim.v
 ../hw/hdl/top_tb.v
