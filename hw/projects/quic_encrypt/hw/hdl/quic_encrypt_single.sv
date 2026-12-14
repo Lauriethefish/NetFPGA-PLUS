@@ -169,7 +169,6 @@ module quic_encrypt_single #(
 
     quic_payload_protect #(
         .C_AXIS_DATA_WIDTH (C_AXIS_DATA_WIDTH),
-        .C_AXIS_TUSER_WIDTH(C_AXIS_TUSER_WIDTH),
         .DECRYPT(DECRYPT)
      ) quic_payload_protect (
         .axis_aclk             (aead_clk),
@@ -230,9 +229,9 @@ module quic_encrypt_single #(
     wire out_fifo_rd_en = (m_axis_tvalid && m_axis_tready) || (voiding_current_packet
         && !output_is_new_packet);
     assign m_axis_tvalid = ~out_fifo_empty && (allowing_current_packet
-        // Allow the first transfer of a voided packet, in order to indicate
-        // the void.
-        || (voiding_current_packet && output_is_new_packet));
+        // Allow the voided packet to transfer through: it is discarded by the
+        // parent module.
+        || voiding_current_packet);
 
     // Attempt to check the tag match when coming to the end of the
     // previous packet, or alternatively when the current transfer is one

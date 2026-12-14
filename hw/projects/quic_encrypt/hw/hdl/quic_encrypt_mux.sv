@@ -55,14 +55,18 @@ module quic_encrypt_mux #(
 
     wire [NUM_MODULES-1:0][C_AXIS_DATA_WIDTH-1:0]    encry_axis_m_tdata;
     wire quic_summary_header [NUM_MODULES-1:0]   encry_axis_m_tuser;
+    wire [NUM_MODULES-1:0]                          encry_axis_m_tuser_voiding;
     wire [NUM_MODULES-1:0][C_AXIS_DATA_WIDTH/8-1:0] encry_axis_m_tkeep;
     wire [NUM_MODULES-1:0]                           encry_axis_m_tvalid;
     wire [NUM_MODULES-1:0]                           encry_axis_m_tlast;
 
+    wire m_axis_tuser_voiding = output_module == 8'hff ? '0 : encry_axis_m_tuser_voiding[output_module];
     assign m_axis_tdata = output_module == 8'hff ? '0 : encry_axis_m_tdata[output_module];
     assign m_axis_tkeep = output_module == 8'hff ? '0 : encry_axis_m_tkeep[output_module];
     assign m_axis_tuser = output_module == 8'hff ? '0 : encry_axis_m_tuser[output_module];
-    assign m_axis_tvalid = output_module == 8'hff ? '0 : encry_axis_m_tvalid[output_module];
+    // Prevent voided packet from advancing past this point.
+    wire m_axis_tvalid_prevoid =  output_module == 8'hff ? '0 : encry_axis_m_tvalid[output_module];
+    assign m_axis_tvalid = m_axis_tvalid_prevoid && !m_axis_tuser_voiding;
     assign m_axis_tlast = output_module == 8'hff ? '0 : encry_axis_m_tlast[output_module];
 
     wire [7:0] next_input_module;
@@ -110,7 +114,7 @@ module quic_encrypt_mux #(
             end
 
             
-            if((m_axis_tready && m_axis_tvalid && m_axis_tlast)
+            if(((m_axis_tready || m_axis_tuser_voiding) && m_axis_tvalid_prevoid && m_axis_tlast)
                 || output_module == 8'hff) begin
                 output_module <= next_output_module;
                 if(next_output_module != 8'hff) begin
@@ -139,7 +143,8 @@ module quic_encrypt_mux #(
                 .m_axis_tkeep (encry_axis_m_tkeep[i]),
                 .m_axis_tuser (encry_axis_m_tuser[i]),
                 .m_axis_tvalid(encry_axis_m_tvalid[i]),
-                .m_axis_tready(m_axis_tready && (output_module == i)),
+                .m_axis_tready((m_axis_tready || m_axis_tuser_voiding) && (output_module == i)),
+                .m_axis_tuser_voiding(encry_axis_m_tuser_voiding[i]),
                 .m_axis_tlast (encry_axis_m_tlast[i])
             );
         end
