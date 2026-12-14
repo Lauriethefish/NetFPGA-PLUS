@@ -27,64 +27,10 @@
 # @NETFPGA_LICENSE_HEADER_END@
 #
 ################################################################################
-PROJ = ${NF_PROJECT_NAME}
-
-all: project
-
-project: 
-	echo "Create reference project under folder /project";
-	@if test -d project/; then \
-		echo "Project already exists"; \
-	else \
-		vivado -mode batch -source tcl/${PROJ}.tcl; \
-	fi
-
-projectgui:
-	echo "Create reference project under folder /project";
-	@if test -d project/; then \
-		echo "Project already exists"; \
-	else \
-		vivado -mode gui -source tcl/${PROJ}.tcl; \
-	fi
-
-sim:	simclean
-	cp -f $(NF_DESIGN_DIR)/test/reg_defines_${NF_PROJECT_NAME}.py $(NF_DESIGN_DIR)/test/${TESTNAME}/reg_defines_${NF_PROJECT_NAME}.py
-	vivado -mode batch -source ../../../projects/${PROJ}/hw/tcl/${NF_PROJECT_NAME}_sim.tcl -tclargs ${TESTNAME}
-	$(NFPLUS_FOLDER)/tools/scripts/nf_sim_reconcile_axi_logs.py
-	$(NFPLUS_FOLDER)/tools/scripts/nf_sim_registers_axi_logs.py
-
-reg:
-	vivado -mode batch -source $(NF_DESIGN_DIR)/hw/tcl/export_registers.tcl
-	cd ../test  && cp ../../../../tools/scripts/xparam2regdefines.py . && python xparam2regdefines.py
-	cd ../test  && rm -f xparam2regdefines.py 
-	cd ../test && cp ../../../../tools/scripts/python_parser.py . && python python_parser.py
-	cd ../test && rm -f python_parser.py && mv reg_defines.py reg_defines_${NF_PROJECT_NAME}.py
-
-simgui: simclean 
-	cp -f $(NF_DESIGN_DIR)/test/reg_defines_$(NF_PROJECT_NAME).py $(NF_DESIGN_DIR)/test/${TESTNAME}/reg_defines_$(NF_PROJECT_NAME).py
-	vivado -mode gui -source ../../../projects/${PROJ}/hw/tcl/$(NF_PROJECT_NAME)_sim.tcl -tclargs ${TESTNAME}
-	$(NFPLUS_FOLDER)/tools/scripts/nf_sim_reconcile_axi_logs.py
-	$(NFPLUS_FOLDER)/tools/scripts/nf_sim_registers_axi_logs.py
-
-simclean:
-	rm -rf proj_* vivado*.* *.*~ .Xil* $(NF_DESIGN_DIR)/hw/ip_repo/ $(NF_DESIGN_DIR)/hw/project/
-	rm -rf *[0-9]_{stim,expected,log}.axi
-	rm -f *.axi
-	rm -f portconfig.sim
-	rm -f seed
-	rm -f *.log
-	rm -f ../test/Makefile
-	rm -rf ../test/*.log
-	rm -rf ../test/*.axi
-	rm -rf ../test/seed
-	rm -rf ../test/*.sim
-	rm -rf ../test/proj_*
-	rm -rf ../test/ip_repo
-	rm -f ../test/vivado*.*
-	rm -f ../test/*_*_*/reg_defines_${NF_PROJECT_NAME}.py
-	rm -f ../test/*_*_*/reg_defines_${NF_PROJECT_NAME}.pyc
-
-clean:
-	rm -rf project
-	rm -f vivado*
-	rm -rf ip_repo
+# This file also runs when nf_test.py copies it into the project's test directory.
+PROJ := quic_accel
+PROJECT_KIND := device
+PROJECT_DIR := $(abspath $(dir $(lastword $(MAKEFILE_LIST)))/..)
+SIM_PARAMETERS := 0
+CHECK_SINGLE_STREAM := 0
+include $(NFPLUS_FOLDER)/tools/make/project.mk

@@ -48,3 +48,7 @@ hw/projects/reference_switch/sw/
 hw/projects/reference_switch_lite/sw/
 tools/scripts/NFTest/testcheck.pyc
 .venv/
+
+# Temporary build-driver tests using Vivado command doubles.
+/tools/make/tests/
+/tools/tcl/tests/

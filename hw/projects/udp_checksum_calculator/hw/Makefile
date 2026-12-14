@@ -1,34 +1,7 @@
-PROJ = ${NF_PROJECT_NAME}
-
-all: clean
-	vivado -mode batch -source tcl/udp_checksum_calculator_ip.tcl
-
-clean:
-	rm -rf ip_*  vivado*.* *.xml xgui/ .Xil* *.*~ *.zip
-
-sim:	simclean
-	vivado -mode batch -source ../../../projects/${PROJ}/hw/tcl/${NF_PROJECT_NAME}_sim.tcl -tclargs ${TESTNAME}
-	$(NFPLUS_FOLDER)/tools/scripts/nf_sim_reconcile_axi_logs.py
-
-
-simgui: simclean 
-	vivado -mode gui -source ../../../projects/${PROJ}/hw/tcl/$(NF_PROJECT_NAME)_sim.tcl -tclargs ${TESTNAME}
-	$(NFPLUS_FOLDER)/tools/scripts/nf_sim_reconcile_axi_logs.py
-
-simclean:
-	rm -rf proj_* vivado*.* *.*~ .Xil* $(NF_DESIGN_DIR)/hw/ip_repo/ $(NF_DESIGN_DIR)/hw/project/
-	rm -rf *[0-9]_{stim,expected,log}.axi
-	rm -f *.axi
-	rm -f portconfig.sim
-	rm -f seed
-	rm -f *.log
-	rm -f ../test/Makefile
-	rm -rf ../test/*.log
-	rm -rf ../test/*.axi
-	rm -rf ../test/seed
-	rm -rf ../test/*.sim
-	rm -rf ../test/proj_*
-	rm -rf ../test/ip_repo
-	rm -f ../test/vivado*.*
-	rm -f ../test/*_*_*/reg_defines_${NF_PROJECT_NAME}.py
-	rm -f ../test/*_*_*/reg_defines_${NF_PROJECT_NAME}.pyc
+# This file also runs when nf_test.py copies it into the project's test directory.
+PROJ := udp_checksum_calculator
+PROJECT_KIND := ip
+PROJECT_DIR := $(abspath $(dir $(lastword $(MAKEFILE_LIST)))/..)
+SIM_PARAMETERS := 0
+CHECK_SINGLE_STREAM := 0
+include $(NFPLUS_FOLDER)/tools/make/project.mk

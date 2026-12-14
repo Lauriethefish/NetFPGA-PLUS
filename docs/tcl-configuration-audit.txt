@@ -303,3 +303,130 @@ Validation for the glob-only change:
     after the moves (19 and 24 warnings respectively; RTL was not changed).
   - Vivado packaging and simulation were not run. Existing packaging issues
     marked pending above remain pending.
+
+Shared-driver implementation status (2026-12-14)
+----------------------------------------------
+The user subsequently authorized a shared driver with ip/device/library kinds
+and brought shared-library packaging into scope. Build scheduling stays in Make;
+the initial experimental recursive dependency scheduler has been removed.
+
+[DONE] Opt-in shared driver: tools/tcl/netfpga_build.tcl, with a separate Vivado
+       entry point and simulation helpers. One invocation builds one project.
+[DONE] Definition-relative paths, local RTL discovery, direct hw/lib repositories,
+       explicit package roots and project/environment consistency checks.
+[DONE] Library definition for quic_common, explicit library file groups, and
+       synthesis/simulation subcore references for declared dependencies.
+[DONE] Optional test parameter overrides, XPM declarations, AES-GCM generation
+       helper, and project-specific hooks implemented in the shared driver.
+[PENDING] Migrate the four main project definitions/entry points/Makefiles.
+          Their decision statuses above are unchanged by adding an opt-in driver.
+[PENDING] Validate real Vivado library packaging and the combined checksum /
+          encryption simulation; command-double tests do not establish that the
+          generated-copy package redefinition is resolved.
+[DEFERRED] Output-aware automatic simulation completion.
+
+Validation: nine Tcl control-flow tests pass for path/source handling, single
+project packaging, library packaging, subcore export, missing-dependency failure,
+parameter handling, simulation and bitstream sequencing. No Vivado build run.
+
+[DONE] Removed device, board, Python and repository-root options from the shared
+       driver. DEVICE, BOARD, PYTHON_BNRY and NFPLUS_FOLDER come directly from
+       the environment supplied by settings.sh, without fallback defaults.
+
+[DONE] Reduced shared-driver hooks to generate_sources, configure_ips and
+       configure_device. The single IP hook handles all modes via context.mode;
+       separate simulation-IP and package-finalization hooks were removed.
+       Device configuration runs only for bitstream builds before synthesis.
+       Validation: all 11 Tcl tests pass, including hook order across all three
+       modes and directory/environment restoration after generation failure.
+
+[DONE] README documents every shared-driver and test-helper procedure, including
+       signatures, purpose, results and side effects. It also explains the Tcl
+       file layout, sourcing relationships, context data and execution flow.
+       Documentation coverage checked against all 28 procedure declarations.
+
+[DONE] Moved detailed code documentation into tools/tcl/REFERENCE.txt. The main
+       README now contains setup/usage, a short file map, status and test command.
+       All procedure documentation and the source/execution-flow explanation
+       remain in the reference file.
+
+[DONE] Removed Python/NFTest execution from the shared Tcl driver. Make owns
+       test selection, input generation, override-file freshness and output
+       reconciliation. Tcl only consumes prepared overrides before running
+       Vivado simulation. The shared command-line entry point no longer takes
+       a test name. Existing project Makefiles/entry points remain unmigrated.
+       AES-GCM source generation remains a separate build preparation helper.
+       Validation: all 11 Tcl tests pass with pre-generated parameter fixtures.
+
+Four main project definitions (2026-12-14)
+----------------------------------------
+[DONE] Added hw/tcl/project.tcl for quic_encrypt, quic_segment,
+       udp_checksum_calculator and quic_accel. The first three are ip definitions;
+       quic_accel is device. Each names quic_common as a library dependency.
+[DONE] Added the required hooks: AES-GCM generation / clock converters for
+       encryption, simulation MAC attachment for checksum, and mode-specific IP
+       configuration plus device/board configuration for the accelerator.
+[DONE] New definitions cover the production manifests and simulation directories
+       (decisions 1-2), explicit encryption top/source (3), 512-bit encryption
+       sideband width (4), XPM requirements (8), encryption-only parameter
+       overrides (9), and Tcl AES-GCM source generation (14).
+[PRESERVED] Simulation durations, stream IP names, accelerator address maps,
+            mode-specific MAC/register-slice settings, board macros/constraints
+            and synthesis/implementation settings. New accelerator hook passes
+            a numeric 250 MHz MI clock frequency, fixing the legacy unexpanded
+            variable expression in that property. The selected clock-wizard
+            recipe is explicitly limited to the current 250 MHz configuration.
+[PENDING] Switching legacy entry points and Makefiles to these definitions,
+          actual Vivado builds, and verification of shared-library integration.
+          Old entry points are untouched; earlier statuses describing the old
+          flows remain historical observations rather than claims of migration.
+
+Validation: all 15 Tcl tests pass. New checks load the four real definitions,
+resolve all source/hook/library paths, inspect converter settings in both modes,
+verify checksum simulation-only IP and accelerator address maps/MAC/slice/board
+settings using command doubles. Real Vivado validation is still pending.
+
+[DONE] Simplified hook invocation: the driver sources the hook with a local
+       context variable; each hook defines and immediately calls its procedure
+       with $context. Removed returned-command-prefix handling and updated all
+       project hooks, fixtures and code documentation to the new convention.
+       Hook namespaces/procedure definitions are fully qualified so sourcing
+       from nfbuild does not nest project namespaces accidentally. All 15 Tcl
+       tests pass, including actual project-hook execution in both modes.
+
+[DONE] Renamed source_settings to configure_fileset to describe its fileset
+       include-directory and preprocessor-define configuration. References and
+       procedure documentation updated; all 15 Tcl tests pass.
+
+[DONE] Renamed nfbuild::create to nfbuild::create_vivado_project, including
+       its call site and procedure documentation. All 15 Tcl tests pass.
+
+[DONE] Renamed noun-only shared helpers and the accelerator crossbar helper
+       to action names; updated calls, tests and procedure documentation.
+
+[DONE] Renamed nfbuild::load to nfbuild::load_project_definition; updated
+       its callers, tests and reference documentation. All 15 Tcl tests pass.
+
+Make integration (2026-12-14)
+---------------------------
+[DONE] All four main hw/Makefiles now include tools/make/project.mk and invoke
+       the shared driver with their project definition. The copied test/Makefile
+       used by nf_test.py resolves the same source project correctly.
+[DONE] Make explicitly packages quic_common before consumers. quic_accel also
+       builds checksum and encryption IPs in order without rebuilding the shared
+       library for each child. Tcl still builds only one definition per call.
+[DONE] Make prepares test inputs before simulation and reconciles outputs after
+       simulation. Only encryption receives the parameter-file environment;
+       stale files are cleared first. Accelerator register definitions and
+       register reconciliation remain part of its test flow.
+[DONE] Removed the duplicate Makefile AES-GCM generator step; the new encryption
+       definition's source-generation hook performs it in Tcl.
+[DONE] Existing per-project Tcl entry points are retained for reference, but the
+       normal Make targets use the shared driver. Updated usage/status docs.
+[PENDING] Real Vivado packaging, shared-library integration and full nf_test.py /
+          XSim execution. The generated-copy package issue is not yet proven fixed.
+
+Validation: eight isolated Make-flow checks pass (four projects from both hw/
+and copied test/ Makefiles), including make -j4 dependency ordering and Python
+preparation/reconciliation. Failure in Python preparation prevents simulation
+and reconciliation. All 15 Tcl command-double tests also pass.

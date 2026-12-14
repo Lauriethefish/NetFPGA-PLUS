@@ -1,0 +1,446 @@
+Shared NetFPGA Tcl code reference
+================================
+
+Status
+------
+The four main project Makefiles now use this driver. Their previous Tcl
+entry points remain in the checkout for reference. Tcl control-flow tests pass; real Vivado 2023.2 packaging and combined
+IP simulation are still required, especially for library cores and subcores.
+Subcore references describe dependencies; they do not by themselves prove that
+Vivado's generated simulator inputs contain only one package declaration.
+
+Source structure and execution flow
+-----------------------------------
+  tools/tcl/
+      build_project.tcl          command-line Vivado entry point
+      netfpga_build.tcl          shared namespace, paths, sources and build flows
+      netfpga_simulation.tcl     simulation, generated-IP and AES-GCM helpers
+      tests/build.test.tcl       Tcl tests and Vivado command doubles
+      README.txt                setup and usage
+      REFERENCE.txt             this code reference
+
+  hw/quic_common/project.tcl     initial library definition (returns a dict)
+  <project>/hw/tcl/project.tcl   main-project definitions
+  <project>/hw/hdl/              production compilation units
+  <project>/hw/sim/              simulation wrappers and testbenches
+
+build_project.tcl sources netfpga_build.tcl, checks its command-line arguments,
+and calls nfbuild::run. netfpga_build.tcl defines the nfbuild namespace and core
+procedures, then sources netfpga_simulation.tcl from its own directory. The
+simulation file adds procedures to the same namespace; do not source it alone.
+Sourcing netfpga_build.tcl does not start a build. Vivado commands are executed
+only when the corresponding procedures are called, so the files can also be
+loaded by tclsh for tests that provide command doubles.
+
+Definitions are Tcl files whose last command returns the configuration dict.
+They describe one selected project. They are sourced by nfbuild::load_project_definition, not
+executed as build entry points. Hook files are sourced only when that phase is
+reached. Each hook defines and immediately calls a procedure with $context,
+which is available in the scope where the driver sources the file.
+
+nfbuild::run performs these steps:
+  1. load_project_definition: validate the definition and derive paths/context.
+  2. Check the selected project against the inherited NF_DESIGN_DIR, then use
+     libraries to load direct library definitions for analysis without builds.
+  3. hook generate_sources: run source generation before discovering RTL.
+  4. create_vivado_project: create one Vivado project, set repositories/XPM and check dependencies.
+  5. create_simulation_ips: create standard test IPs when mode is sim.
+  6. hook configure_ips: create/configure design and mode-specific IPs once.
+  7. collect_library_sources/read_rtl/configure_fileset: load borrowed library sources,
+     then local production RTL; reject overlapping ownership and set includes.
+  8. Dispatch to one flow:
+       package   -> package_core -> apply_metadata/add_subcore_references -> check/save/unload core
+       sim       -> simulate -> read prepared overrides -> elaborate/launch -> timed run
+       bitstream -> build_device -> hook configure_device -> synthesis,
+                    implementation and bitstream output
+  9. Close the created project and restore the previous working directory and
+     temporary project environment. This cleanup also runs on errors.
+
+Only Make schedules builds of separate library/IP/device definitions. Reading
+a library definition does not schedule its build or recursively load its own
+dependencies. The four main Makefiles invoke the shared entry point; old project Tcl files
+remain available but are not used by those targets.
+
+Build one selected project
+--------------------------
+  vivado -mode batch -source tools/tcl/build_project.tcl \
+      -tclargs PATH/TO/project.tcl package
+  vivado -mode batch -source tools/tcl/build_project.tcl \
+      -tclargs PATH/TO/project.tcl sim
+  vivado -mode batch -source tools/tcl/build_project.tcl \
+      -tclargs PATH/TO/project.tcl bitstream
+
+Modes: package for ip/library, sim for a definition with a simulation section,
+bitstream for device. The driver never builds another definition recursively.
+Make owns dependency ordering. Missing catalog IP is an error.
+
+Alternatively source netfpga_build.tcl and invoke:
+  nfbuild::run $definition $mode $options
+
+options is a Tcl dictionary with an optional project_dir value. Source settings.sh
+before invoking Vivado: DEVICE, BOARD, PYTHON_BNRY and NFPLUS_FOLDER are read
+directly from the environment, with no driver overrides or fallback defaults.
+NF_DESIGN_DIR, if set, must agree with the definition's
+project root unless options.project_dir explicitly supplies that root.
+The driver temporarily sets NFPLUS_FOLDER/NF_PROJECT_NAME/NF_DESIGN_DIR for
+legacy hooks/NFTest and restores their previous values, including on failure.
+
+Paths
+-----
+All definition paths are relative to the definition file. For a definition at
+<project>/hw/tcl/project.tcl, project_directory defaults to ../.. and
+hardware_directory defaults to hw relative to the resulting project root.
+Generated Vivado projects go into <hw>/project/<mode>; package root is <hw>.
+The repository root comes from NFPLUS_FOLDER. Definition-relative paths do not
+use the caller's cwd to find sources, libraries or simulation artifacts.
+Do not point this driver at an already-open interactive Vivado project.
+
+Definition example (last Tcl command returns the dictionary)
+-----------------------------------------------------------
+  dict create \
+      schema_version 1 \
+      name example \
+      kind ip \
+      rtl [dict create \
+          top example \
+          top_file ../hdl/example.sv \
+          directories {../hdl} \
+          include_directories {../hdl} \
+          defines {} \
+      ] \
+      dependencies {NetFPGA:NetFPGA:quic_common:1.0} \
+      library_definitions [dict create \
+          NetFPGA:NetFPGA:quic_common:1.0 ../../../../quic_common/project.tcl \
+      ] \
+      package [dict create description {Example block} infer_parameters true] \
+      xpm_libraries {} \
+      simulation [dict create \
+          top top_tb \
+          directories {../sim} \
+          defines {SIMULATION=1} \
+          timeout 140us \
+          parameter_overrides false \
+          register_transactor false \
+          streams [list [dict create \
+              stimulus_ip axis_sim_stim_ip0 \
+              recorder_ip axis_sim_record_ip0 \
+              file_prefix single \
+          ]] \
+      ]
+
+RTL directories discover .sv/.v/.vhd/.vhdl compilation units, non-recursively.
+Headers are not separate compilation units. Explicit rtl.files are read first,
+then directory contents; duplicate paths are removed without changing order.
+Use explicit files for VHDL package ordering. rtl.library defaults to
+xil_defaultlib. Vivado determines the remaining compile order.
+
+Types
+-----
+ip: top and production RTL; exported with ipx::package_project. Optional
+package.infer_parameters uses rtl.top_file and rtl.top. Common metadata defaults
+to NetFPGA:NetFPGA:<name>:1.0 and the existing UltraScale+ family list.
+
+library: no top is required. A portless core is created with explicit synthesis
+and simulation file groups containing all library RTL; no module reachability
+filter is used. hw/quic_common/project.tcl is the initial library definition.
+
+device: requires rtl.top. The bitstream flow runs synth_1, then impl_1, checks
+completion and writes a bitstream. hardware.synthesis_run and implementation_run
+can select different runs; hardware.bitstream selects a definition-relative
+output path (default ../../bitfiles/<name>.bit).
+
+Dependencies and subcores
+------------------------
+dependencies lists exact vendor:library:name:version identities already built
+by Make. A consumer still creates and instantiates ordinary IPs in its IP hook.
+A subcore reference simply records that its exported package needs another
+core; it does not instantiate the core or replace create_ip.
+
+library_definitions maps direct library dependencies to definition files. These
+definitions provide sources for standalone analysis, not build scheduling.
+Borrowed files are removed from the consumer's exported file groups and
+replaced with subcore references in both synthesis and simulation. A consumer
+must not also list the same source as its own RTL. Libraries with further
+analysis dependencies must have those dependencies explicitly available in the
+consumer's library_definitions too; the driver does not walk a dependency tree.
+No compiler-library namespace isolation is inferred from the catalog VLNV.
+
+Project-specific Tcl
+--------------------
+Optional hook paths:
+  hooks.generate_sources     before project creation (e.g. generate AES-GCM)
+  hooks.configure_ips        design IPs plus mode-specific simulation IPs
+  hooks.configure_device     board constraints and run properties for bitstreams
+
+There is one IP configuration hook. It runs once after project creation and,
+for simulation, after the standard stimulus/recorders and register transactor
+have been created. It runs before production RTL is loaded. Use context.mode
+(package, sim or bitstream) to distinguish common and mode-specific settings.
+configure_device runs only for bitstream builds, before synthesis starts.
+No separate simulation-IP or package-finalization hook is provided.
+
+Each hook file defines a procedure and immediately calls it, for example:
+  proc example_ips {context} {
+      # Create common design IPs here.
+      if {[dict get $context mode] eq "sim"} {
+          # Add or configure simulation-only IPs here.
+      }
+  }
+  example_ips $context
+
+The driver simply sources the file inside nfbuild::run_hook, where context is a
+local variable. The hook file's final call passes that value to its procedure;
+working variables created inside that procedure remain local. Put the work in
+the procedure rather than at file scope, since source itself uses the caller's
+scope. No command prefix is returned for later invocation. Hook procedure names
+should be project-specific or namespaced to avoid collisions.
+Hooks are sourced from the nfbuild namespace. The project hook files use fully
+qualified names, such as namespace eval ::quic_encrypt_build and
+proc ::quic_encrypt_build::configure_ips, to keep those namespaces at global
+scope rather than accidentally creating nfbuild::quic_encrypt_build.
+
+Select the hooks in the definition, for example:
+  hooks [dict create \
+      generate_sources generate_sources.tcl \
+      configure_ips configure_ips.tcl \
+      configure_device configure_device.tcl \
+  ]
+
+The callback receives context containing config, definition_dir, repo_root,
+project_dir, hw_dir, test_dir, output_dir, options and mode. Helpers:
+  nfbuild::create_ip VLNV INSTANCE CONFIG_PROPERTIES ?CHECKPOINT?
+  nfbuild::prepare_aes_gcm CONTEXT
+The AES-GCM helper uses settings.aes_mode/aes_size/aes_pipeline (128/L/0 by
+default), runs Python from aes-gcm/config and propagates generation failures.
+Generated RTL still belongs in the definition's explicit source list.
+
+Make owns test selection, Python/NFTest execution, input generation and output
+reconciliation. Before invoking simulation, Make must remove stale override
+files and, where parameter overrides are enabled, set NFTEST_SIM_PARAMETERS to
+<project>/test/sim_parameters.sim for the Python test. The Tcl driver reads that
+prepared file and applies numeric parameters before elaboration; it does not
+run Python tests, change Python paths or create/delete the override file.
+Only quic_encrypt currently needs this encryption/decryption selection.
+AES-GCM RTL generation remains a build-source preparation helper, separate from
+Python test execution. Simulation still runs in Vivado for the declared timeout;
+automatic completion after checking all expected outputs is deferred.
+
+Procedure reference
+-------------------
+Signatures below use ?argument=default? for optional arguments. All build-driver
+procedures are in the nfbuild namespace. The main entry point is run; hooks may
+also use create_ip and prepare_aes_gcm. Other procedures are implementation
+helpers, documented here so readers can follow the source, not a promise of a
+separate stable API. Errors propagate as Tcl errors to the caller.
+
+Context is a dictionary, not a Vivado object. load_project_definition supplies definition,
+definition_dir, config, project_dir, hw_dir, test_dir and repo_root; ip/library
+definitions also get vlnv. run adds mode, options and output_dir before invoking
+hooks or flow helpers. config is the original definition dictionary.
+
+netfpga_build.tcl: entry and definition helpers
+
+  nfbuild::run definition mode ?options={}?
+    Build exactly one definition using package, sim or bitstream mode. Resolve
+    paths, dispatch hooks/flows, and manage project/cwd/environment cleanup.
+    Return the resolved context after a successful build. Requires settings.sh
+    environment and Vivado; options may contain project_dir.
+
+  nfbuild::load_project_definition definition
+    Source a definition, check schema_version/name/kind/rtl and the required
+    production top, and return context with normalized paths. Read NFPLUS_FOLDER
+    for repo_root. Does not create a Vivado project or build dependencies.
+
+  nfbuild::load_library_definitions context
+    Read config.library_definitions and return a dictionary keyed by VLNV,
+    with each value being a loaded library context. Check that each library is
+    declared in dependencies and has the expected kind and identity. No builds.
+
+  nfbuild::run_hook context key
+    Look up config.hooks.<key>; if absent, do nothing. Otherwise source that
+    definition-relative file with a local variable named context available.
+    The file calls its own procedure using that variable. Used only with
+    generate_sources, configure_ips and configure_device. The sourced file's
+    result is not used by the build flows.
+
+netfpga_build.tcl: path and source helpers
+
+  nfbuild::get value key ?more_keys ...? fallback
+    Return a nested dictionary value when all keys exist; otherwise return
+    fallback. The final argument is always the fallback, not another key.
+    Example: nfbuild::get $config package version 1.0
+
+  nfbuild::resolve_path base relative
+    Return the normalized path obtained by joining base and relative. An
+    absolute second path is supported by Tcl's file join behavior.
+
+  nfbuild::make_relative_path base target
+    Return a relative path from normalized base to target. Used for file names
+    written into a library core's file groups.
+
+  nfbuild::remove_duplicates items
+    Return a list with duplicates removed, preserving first occurrence order.
+
+  nfbuild::discover_rtl_files base spec ?check_exists=true?
+    Return normalized source paths from spec.files followed by sorted matches
+    in spec.directories. Deduplicate paths and discover compilation units only,
+    without descending into subdirectories. With check_exists=true, missing
+    explicit files or directories are errors. With false, missing explicit
+    paths are retained and missing directories are skipped. Does not read RTL.
+
+  nfbuild::read_rtl files ?library=xil_defaultlib?
+    Read unique files into Vivado using read_verilog, read_verilog -sv, or
+    read_vhdl according to extension. Assign the requested compiler library.
+    Unsupported extensions are errors. No public return value.
+
+  nfbuild::configure_fileset context spec fileset
+    Resolve spec.directories/include_directories and set include_dirs on the
+    named Vivado fileset. Set its verilog_define from spec.defines. These are
+    property assignments, not additions to an existing property value.
+
+  nfbuild::collect_library_sources libraries
+    Accept the VLNV-to-context dictionary returned by libraries. Return the
+    combined unique RTL source list of those direct libraries, in declaration
+    order. Does not follow dependencies or compile the returned files.
+
+netfpga_build.tcl: Vivado project and export helpers
+
+  nfbuild::create_vivado_project context packaged
+    Create the selected Vivado project using DEVICE and BOARD. Configure the
+    direct repositories, XPM libraries and production top, and check that each
+    dependency is in the catalog. The internal parameter named packaged is the
+    VLNV-to-library-context dictionary returned by libraries; its library roots
+    are added as repositories. It does not contain recursively built results.
+    Close the new project if its setup fails; no public return value.
+
+  nfbuild::apply_metadata context core
+    Apply config.package metadata and defaults to a Vivado IP-XACT core object,
+    plus any declared XPM libraries. No public return value.
+
+  nfbuild::add_subcore_references context core
+    Add declared dependency VLNVs to both synthesis and behavioral simulation
+    file groups of core, creating those groups when needed. Existing matching
+    subcore references are retained. Does not instantiate or build dependencies.
+
+  nfbuild::package_core context borrowed
+    Export the selected ip/library. borrowed is the normalized source list
+    loaded from library definitions for standalone analysis. For an ip, infer
+    its package, remove those borrowed files from exported groups, and optionally
+    infer parameters from rtl.top_file/top. For a library, create a portless core
+    with explicit file groups for all of its RTL. Apply apply_metadata/add_subcore_references, check
+    integrity, save and unload the core. The caller closes the Vivado project.
+
+  nfbuild::build_device context
+    Run configure_device, update compile order, launch/wait for the configured
+    synthesis and implementation runs, check run status, open implementation,
+    and write the selected bitstream. Create the output directory if necessary.
+    The caller closes the Vivado project; no public return value.
+
+netfpga_simulation.tcl: reusable IP and source-generation helpers
+
+  nfbuild::create_ip vlnv instance properties ?checkpoint=false?
+    Create a configured IP instance, set generate_synth_checkpoint, generate
+    all output targets, and return the Vivado IP object. properties is a list
+    of property/value pairs such as CONFIG.TUSER_WIDTH 512. VLNV may omit the
+    fourth (version) field to use catalog selection, as legacy scripts do.
+    Calls Vivado's global ::create_ip, not itself.
+
+  nfbuild::prepare_aes_gcm context
+    Execute the existing AES-GCM Python generator from aes-gcm/config using
+    PYTHON_BNRY and config.settings.aes_mode/aes_size/aes_pipeline. Stream output
+    and restore cwd even on failure. Source discovery/loading happens afterward;
+    this helper does not add generated files to the Vivado project.
+
+netfpga_simulation.tcl: simulation flow helpers
+
+  nfbuild::create_simulation_ips context
+    Create the stimulus/recorder pairs in config.simulation.streams, using
+    file_prefix to select files under context.test_dir. Optionally create the
+    AXI register transactor. Called before configure_ips, which can add such
+    project-specific infrastructure as barriers. No public return value.
+
+  nfbuild::read_test_parameters filename
+    Read numeric name=value overrides and return their list. A missing file
+    returns an empty list. Invalid lines raise an error; file contents are never
+    executed as Tcl. Closes the input file on success or failure.
+
+  nfbuild::simulate context
+    Load simulation-only RTL into sim_1, apply simulation settings and top,
+    update compile order, apply any prepared parameter overrides, launch behavioral
+    simulation, and run until the timeout or earlier testbench termination. Standard
+    test IPs and configure_ips have already run. Uses Vivado's global ::run.
+
+Main project definitions and callbacks
+
+Definitions are present at hw/projects/<name>/hw/tcl/project.tcl for the four
+main projects. Their Makefiles use the shared driver; previous Tcl entry
+points are retained for reference.
+The definitions share the quic_common library dependency and discover local
+production/simulation RTL. Only quic_encrypt enables prepared parameter
+overrides. Make still prepares tests; invoking a new definition does not do so.
+
+  quic_encrypt: ip, top quic_encrypt, XPM_FIFO/XPM_CDC, 1000us simulation.
+    Explicitly ordered AES-GCM VHDL sources supplement the production glob.
+    generate_sources.tcl calls nfbuild::prepare_aes_gcm $context; it declares no new
+    procedure. The shared library supplies the header-processing dependencies.
+  quic_segment: ip, top quic_segment, 100000us simulation. Reads the local
+    stream_frame_structs package before other production RTL. No custom hooks.
+  udp_checksum_calculator: ip, top udp_set_checksum, XPM_FIFO, 140us simulation.
+    Its IP hook supplies the standalone simulation's MAC attachment only.
+  quic_accel: device, top top, 512-bit datapath, 250 MHz hardware, 200us simulation.
+    Uses checksum/encryption packaged IPs, four stream pairs and a register
+    transactor. IP and device callbacks retain the distinct hardware/simulation
+    infrastructure and board/run settings. Only the selected 250 MHz clock-wizard
+    recipe is provided; another hardware frequency requires a new recipe.
+
+Project-specific procedures (paths relative to hw/projects/<name>/hw/tcl)
+
+  quic_encrypt_build::configure_ips context
+    In quic_encrypt/configure_ips.tcl, create the two synchronous clock converters
+    with 512-bit TUSER, 512-bit data, ratios 2:1 and 1:2. Same settings in both
+    packaging and simulation. No public return value.
+
+  udp_checksum_build::configure_ips context
+    In udp_checksum_calculator/configure_ips.tcl, create nf_mac_attachment_ip
+    with the selected data width only for sim. Packaging creates no attachment.
+
+  quic_accel_build::create_crossbar name outputs addresses widths
+    In quic_accel/configure_ips.tcl, create/configure an AXI4-Lite crossbar.
+    outputs is NUM_MI; addresses is the list of Mxx_A00_BASE_ADDR values; widths
+    counts address-width properties explicitly set to 16. Preserve the legacy
+    acceptance/issuing values for all 16 possible ports, including unused ones.
+
+  quic_accel_build::configure_ips context
+    In quic_accel/configure_ips.tcl, create checksum/encryption, MAC attachment,
+    register-slice and switch IPs. Sim adds the barrier and simulation register
+    map. Hardware adds lookup/queues/arbiter, shell, second crossbar, CMAC slice,
+    AXI clock conversion and the clock wizard. The AXI converter MI frequency
+    is calculated numerically from datapath_freq_mhz instead of passing the
+    legacy braced, unexpanded Tcl variable expression to Vivado.
+
+  quic_accel_build::configure_device context
+    In quic_accel/configure_device.tcl, apply board macros/top generics, absolute
+    constraint paths, and existing synthesis/implementation settings. Supports
+    the legacy AU280/AU250/AU200/VCU1525 board cases. This callback does not launch
+    runs or write a bitstream: nfbuild::build_device performs those operations.
+
+tests/build.test.tcl: test-only procedures (not part of the driver)
+
+  fixture::write filename text
+    Create parent directories, write a fixture file and return its path.
+  fixture::reset
+    Clear recorded calls and reset command-double state between tests.
+  fixture::command name ?args ...?
+    Record a whitelisted Vivado command and emulate the small subset of project,
+    catalog and core/file-group state used by the tests. The test file installs
+    aliases to this procedure; production never loads those aliases.
+  fixture::record_hook phase context
+    Record a hook's phase and build mode for ordering/execution-count assertions.
+  fixture::failing_hook context
+    Change cwd then raise an intentional error to test generation cleanup.
+
+Tests
+-----
+  tclsh tools/tcl/tests/build.test.tcl
+Tests use explicit Vivado command doubles and temporary fixtures. They validate
+control flow, not Vivado's package inference, file-group semantics or XSim.
