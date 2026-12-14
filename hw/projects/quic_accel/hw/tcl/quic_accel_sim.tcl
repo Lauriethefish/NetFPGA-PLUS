@@ -76,11 +76,6 @@ set_property generate_synth_checkpoint false [get_files quic_encrypt_ip.xci]
 reset_target all [get_ips quic_encrypt_ip]
 generate_target all [get_ips quic_encrypt_ip]
 
-create_ip -name udp_segmentation -vendor NetFPGA -library NetFPGA -module_name udp_segmentor_ip
-set_property generate_synth_checkpoint false [get_files udp_segmentor_ip.xci]
-reset_target all [get_ips udp_segmentor_ip]
-generate_target all [get_ips udp_segmentor_ip]
-
 create_ip -name nf_mac_attachment -vendor NetFPGA -library NetFPGA -module_name nf_mac_attachment_ip
 set_property CONFIG.C_M_AXIS_DATA_WIDTH ${datapath_width_bit} [get_ips nf_mac_attachment_ip]
 set_property CONFIG.C_S_AXIS_DATA_WIDTH ${datapath_width_bit} [get_ips nf_mac_attachment_ip]

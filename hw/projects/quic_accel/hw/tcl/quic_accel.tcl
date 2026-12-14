@@ -371,11 +371,6 @@ set_property -dict [list \
 ] [get_ips axis_switch_0]
 set_property CONFIG.TDATA_NUM_BYTES ${datapath_width_byte} [get_ips axis_switch_0]
 
-create_ip -name udp_segmentation -vendor NetFPGA -library NetFPGA -module_name udp_segmentor_ip
-set_property generate_synth_checkpoint false [get_files udp_segmentor_ip.xci]
-reset_target all [get_ips udp_segmentor_ip]
-generate_target all [get_ips udp_segmentor_ip]
-
 #Add a clock wizard
 create_ip -name clk_wiz -vendor xilinx.com -library ip -module_name clk_wiz_1
 if {[string match "${datapath_freq_mhz}" "200"]} {
