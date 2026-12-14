@@ -11,5 +11,5 @@
 ../hw/hdl/stream_frame_parser.sv
 ../hw/hdl/stream_frame_reconstructor.sv
 ../hw/hdl/payload_splitter.sv
-../hw/hdl/top_sim.v
-../hw/hdl/top_tb.v
+../hw/sim/top_sim.v
+../hw/sim/top_tb.v

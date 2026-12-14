@@ -3,6 +3,7 @@
         {
             "dirs": [
                 "hw/projects/quic_encrypt/hw/hdl",
+                "hw/projects/quic_encrypt/hw/sim",
                 "hw/projects/quic_encrypt/.slang/stubs"
             ]
         }

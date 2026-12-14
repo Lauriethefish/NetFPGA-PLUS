@@ -11,5 +11,5 @@
 ../hw/hdl/quic_encrypt_single.sv
 ../hw/hdl/quic_encrypt_mux.sv
 ../hw/hdl/quic_encrypt.sv
-../hw/hdl/top_sim.v
-../hw/hdl/top_tb.v
+../hw/sim/top_sim.v
+../hw/sim/top_tb.v

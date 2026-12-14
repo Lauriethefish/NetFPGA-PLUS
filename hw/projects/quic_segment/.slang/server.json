@@ -3,6 +3,7 @@
         {
             "dirs": [
                 "hw/hdl",
+                "hw/sim",
                 ".slang/stubs",
                 "../../lib/common/hdl",
                 "../../quic_common"

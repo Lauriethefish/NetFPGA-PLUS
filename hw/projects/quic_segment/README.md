@@ -33,7 +33,8 @@ make -C "$NF_DESIGN_DIR/hw" sim TESTNAME=both_passthrough
 
 `simgui` opens the same simulation in the Vivado GUI. `all` packages
 `NetFPGA:NetFPGA:quic_segment:1.0` for integration into another design.
-Both the simulation and IP packaging scripts reference the RTL in `hw/hdl`.
+Both the simulation and IP packaging scripts discover production RTL in `hw/hdl`.
+Simulation additionally discovers its wrappers and testbench in `hw/sim`.
 Editor stubs are never included in Vivado source lists.
 
 The `test/both_passthrough/run.py` NFTest generates single- and multi-beat UDP

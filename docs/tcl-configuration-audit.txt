@@ -1,0 +1,305 @@
+Tcl configuration differences before refactoring
+================================================
+
+Recorded: 2026-12-14
+Checkout: 943eadbf2163848d3870ad4ada4804d5b5b079a8
+Method: static inspection of the local checkout; no Vivado builds performed.
+The checkout was clean before this document was added. Paths below are relative
+to the repository root. Line numbers refer to this snapshot.
+
+Scope: packaging/simulation for quic_encrypt, quic_segment and
+udp_checksum_calculator; hardware/simulation for quic_accel and the four
+reference projects. Existing hw/lib packaging styles were sampled for migration
+constraints, not exhaustively audited. Vendor scripts were not audited.
+
+Classification:
+  DEFECT: concrete inconsistency or missing configuration in the scripts.
+  REVIEW: difference is established, but intended behavior needs a decision.
+  PRESERVE: a mode/project distinction a common driver must support.
+No build configuration was changed. Do not silently resolve REVIEW items during
+mechanical extraction; record each chosen behavior separately.
+
+1. quic_encrypt production sources differ between packaging and simulation
+   [DEFECT]
+   Packaging reads inter_structs, ip_header_calc, quic_payload_protect,
+   quic_encrypt_single and quic_encrypt.
+   Simulation additionally reads take_start_buf, add_start_buf,
+   header_reconstructor, header_extractor and quic_encrypt_mux. These are
+   production dependencies: quic_encrypt itself instantiates header_extractor,
+   header_reconstructor and quic_encrypt_mux; the header modules instantiate
+   the start-buffer helpers. This is more than a testbench-only difference.
+   Evidence: hw/projects/quic_encrypt/hw/tcl/quic_encrypt_ip.tcl:114;
+   hw/projects/quic_encrypt/hw/tcl/quic_encrypt_sim.tcl:118;
+   hw/projects/quic_encrypt/hw/hdl/quic_encrypt.sv:42,63,83.
+
+2. quic_segment packaging still describes the old scaffold [DEFECT]
+   Packaging reads inter_structs, ./hdl/header_extractor.sv and quic_segment.
+   The local header_extractor.sv no longer exists. Simulation uses the shared
+   hw/quic_common/header_extractor.sv and also reads the start-buffer helpers,
+   header_reconstructor, varint_pack/parse, stream_frame_structs,
+   stream_frame_parser/reconstructor and payload_splitter.
+   Evidence: hw/projects/quic_segment/hw/tcl/quic_segment_ip.tcl:41;
+   hw/projects/quic_segment/hw/tcl/quic_segment_sim.tcl:79.
+
+3. quic_encrypt packaging references undefined variables [DEFECT]
+   ipx::add_model_parameters_from_hdl uses $top_module_file and
+   $top_module_name; neither is assigned or sourced by that entry point.
+   quic_segment instead defines top_module_file and passes its defined $top.
+   Evidence: hw/projects/quic_encrypt/hw/tcl/quic_encrypt_ip.tcl:141;
+   hw/projects/quic_segment/hw/tcl/quic_segment_ip.tcl:36,60.
+
+4. quic_encrypt clock-converter widths disagree [REVIEW, high priority]
+   Both clock converters use TUSER_WIDTH=128 in packaging and 512 in simulation.
+   Both modes use a 512-bit datapath, synchronous clocks, and ratios 2:1 / 1:2.
+   Decide the intended interface width before unifying the recipe. Simulation
+   currently does not exercise the same generated interfaces as packaging.
+   Evidence: hw/projects/quic_encrypt/hw/tcl/quic_encrypt_ip.tcl:74-90;
+   hw/projects/quic_encrypt/hw/tcl/quic_encrypt_sim.tcl:79-95.
+
+5. Duplicate shared-source reads and unresolved package ownership [REVIEW]
+   quic_encrypt_sim explicitly reads inter_structs and ip_header_calc twice.
+   quic_accel directly reads those shared sources while also consuming custom
+   IPs whose manifests can include them. Normalizing original file paths does
+   not deduplicate the distinct copies Vivado generates from packaged IP.
+   Evidence: hw/projects/quic_encrypt/hw/tcl/quic_encrypt_sim.tcl:118,124;
+   hw/projects/quic_accel/hw/tcl/quic_accel_sim.tcl:68,74,257.
+   Separate evidence supplied in the conversation, not regenerated locally:
+   a remote compile log shows generated inter_structs followed by the original
+   package, an overwrite warning, and invalidation of checksum modules.
+   Preserve this as a known integration failure. Shared-library-core handling
+   is deferred; a source-list helper alone does not solve it.
+
+6. IP repository acquisition differs [REVIEW]
+   quic_encrypt packaging copies hw/lib into ./ip_repo; its simulation uses
+   hw/lib directly. udp_checksum_calculator uses hw/lib directly in both modes.
+   quic_segment simulation uses hw/lib directly; packaging does not configure
+   an IP repository. quic_accel uses hw/lib plus hw/projects directly in both
+   modes. The four reference projects copy hw/lib to ./ip_repo; reference_nic
+   additionally copies udp_checksum_calculator there.
+   A shared driver needs an explicit repository policy; changing this can
+   change which packaged core/version is selected.
+
+7. Packaging root and parameter policy differ [REVIEW / PRESERVE]
+   quic_encrypt and quic_segment explicitly use the current directory as
+   package root and set_current=true. udp_checksum_calculator relies on
+   ipx::package_project defaults.
+   quic_encrypt and quic_segment remove inferred HDL parameters and rebuild
+   model/user parameters. The checksum packager does not do that.
+   The two QUIC descriptions still call the designs pass-through scaffolds.
+   All three export NetFPGA:NetFPGA identity, version 1.0, and the same listed
+   UltraScale+ families. Root selection and parameter exposure must be explicit
+   options, rather than accidental effects of a shared working directory.
+
+8. XPM declarations are project-specific [PRESERVE / REVIEW]
+   quic_encrypt declares XPM_FIFO and XPM_CDC in its packaging project,
+   exported core and simulation project. quic_segment and the checksum scripts
+   do not explicitly declare XPM libraries. Preserve required macro libraries
+   in the project definition; whether an omission is a defect depends on the
+   actual design dependencies, not on matching another project's settings.
+
+9. Python test setup and parameter override support differ [PRESERVE / REVIEW]
+   quic_encrypt and quic_segment delete an old sim_parameters.sim, set
+   NFTEST_SIM_PARAMETERS, parse numeric name=value overrides and apply them
+   to sim_1 before elaboration. Checksum, quic_accel and reference simulations
+   lack this mechanism.
+   The two QUIC scripts cd into the project test directory before Python runs;
+   the others inherit the invocation directory. The QUIC scripts use
+   unset -nocomplain; the others use plain unset for PYTHONPATH/PYTHONHOME.
+   quic_segment streams stdout/stderr and adds the project test directory to
+   PYTHONPATH. quic_encrypt and the others capture stdout and print afterward.
+   reference_router additionally adds its project lib directory to PYTHONPATH.
+   Neither QUIC script restores its directory with try/finally if Python fails.
+   Evidence: simulation entry points, final test-execution sections.
+
+10. Selected test and simulator plusarg can disagree [REVIEW]
+    All simulation entry points choose Python run.py using argv's test name.
+    Only quic_segment forwards that name as TESTNAME to xsim. Every other
+    project simulation hardcodes TESTNAME=basic_test.
+    Evidence: quic_segment_sim.tcl:102; quic_encrypt_sim.tcl:140;
+    udp_checksum_calculator_sim.tcl:103; quic_accel_sim.tcl:273;
+    equivalent xsim.more_options assignments in the reference scripts.
+
+11. Simulation durations and harnesses intentionally vary [PRESERVE]
+    Project                    Duration      Stimulus/record stream pairs
+    udp_checksum_calculator     140us         1
+    quic_encrypt               1000us        1
+    quic_segment               100000us      1 (project-prefixed IP names)
+    quic_accel                 200us         4: two network, two DMA
+    reference_nic              140us         3: two network, one DMA
+    reference_router           60us          3: two network, one DMA
+    reference_switch           10us          3: two network, one DMA
+    reference_switch_lite      10us          3: two network, one DMA
+    quic_accel/reference harnesses also create an AXI register transactor and
+    barrier. Standalone block simulations use top_sim/top_tb wrappers instead
+    of their packaged RTL top. Hardware builds use top plus board constraints.
+
+12. Hardware configurations are not interchangeable [PRESERVE]
+    quic_accel declares 512-bit datapath / 250 MHz. reference_nic declares
+    1024-bit / 250 MHz; router and switch variants declare 1024-bit / 340 MHz.
+    These are Tcl configuration values, not measured timing results.
+    Hardware builds supply the shell, clock wizard, clock conversion, extra
+    crossbar and board constraints. Simulation replaces physical interfaces
+    with test IP. quic_accel additionally has register slices and an AXIS switch;
+    its hardware creates arbiter/queues/lookup IP absent from its sim script.
+    Do not assume that every created IP is used without checking hierarchy.
+    quic_accel sets DMA C_ENABLE_MAC_TREADY=1 and C_MAX_PKT_SIZE=65536 in
+    both modes. Simulation disables network-side MAC TREADY; hardware does not
+    explicitly set that network-side property. Preserve explicit/default
+    distinctions rather than treating every shared property as a difference.
+    Hardware build strategies also vary: quic_accel/reference_nic explicitly
+    select Flow_AlternateRoutability for synth_1; the other references do not.
+
+13. Path and project identity conventions differ [REVIEW]
+    Packaging uses current-directory-relative HDL paths, while simulation
+    mostly uses NF_DESIGN_DIR. Package roots and project output paths also
+    depend on pwd. quic_segment's Makefile fixes PROJ=quic_segment; the other
+    audited custom-project Makefiles use NF_PROJECT_NAME. Several scripts
+    overwrite proj_dir=./synth with ./project; the checksum sim also overwrites
+    top=udp_set_checksum with top=top_sim. Record effective values rather than
+    mistaking dead assignments for distinct modes.
+
+14. Makefiles supply behavior that is missing from the Tcl [PRESERVE]
+    quic_encrypt runs the AES-GCM Python generator for both packaging and
+    simulation: --mode 128 --size L --pipe 0. None of the other custom-project
+    Makefiles does this. A common Tcl entry point alone must not lose that step.
+    quic_encrypt/quic_segment require nonempty expected/log files and reconcile
+    from the test directory. quic_accel also reconciles register transactions
+    and copies generated register definitions into the selected test folder.
+    Cleanup paths differ; quic_accel hardware refuses to recreate an existing
+    project directory, whereas the standalone packagers clean before building.
+
+15. Older library-core packaging has additional contracts [PRESERVE]
+    Sampled axis_fifo and axis_sim_record use create_project -ip, ./ip_proj,
+    source_mgmt_mode=All and default package roots. The project scripts use
+    source_mgmt_mode=DisplayOnly and ./project. axis_fifo declares a FIFO
+    subcore for synthesis and simulation and explicitly configures user
+    parameters. axis_sim_record customizes its clock/bus association.
+    These are reasons to provide extension procedures and metadata options,
+    rather than replace every library script with the smallest QUIC template.
+    Evidence: hw/lib/std/axis_fifo_v1_0_0/axis_fifo.tcl;
+    hw/lib/std/axis_sim_record_v1_0_0/axis_sim_record.tcl.
+
+Refactoring checkpoints
+----------------------
+First decide the source manifests, clock-converter widths, exported parameter
+policy, repository policy and shared-package ownership. Keep behavior changes
+separate from extracting common procedures. Preserve harness topology, address
+maps, board constraints, durations and test prerequisites as project data.
+Compare exported file groups and actual generated compilation lists as well
+as the Tcl command sequence. Checksum/quic_accel integration currently has a
+reported baseline failure; do not claim successful equivalence to a passing
+build until that failure has been addressed and simulation actually runs.
+
+Decisions following review (2026-12-14)
+--------------------------------------
+The findings above describe the original snapshot. The decisions below record
+the requested direction; they do not mean the build scripts have been changed.
+Numbering corresponds to the findings. Clarifications for points 3 and 9 are
+resolved below; shared-library packaging under point 5 is explicitly deferred.
+
+1. Add the additional production RTL to quic_encrypt IP packaging. The
+   dependencies currently read only by simulation are required by the design.
+   Keep testbench and harness sources simulation-only.
+
+2. Update quic_segment packaging to use the current file locations and complete
+   production source list, including the shared header-processing RTL.
+
+3. Confirmed: define the production top source/module explicitly and
+   consistently in quic_encrypt packaging and simulation, while retaining
+   separate simulation wrapper/testbench tops. The audited undefined variables
+   are in the IP script; correct those definitions as part of this change.
+
+4. Configure both quic_encrypt clock converters with 512-bit TUSER in packaging
+   and simulation, so the sideband header data fits.
+
+5. Remove repeated explicit reads of the same sources for now. Defer creating
+   a shared library core. Removing explicit duplicates alone does not resolve
+   package redefinition caused by the generated copies inside packaged IPs;
+   that integration issue remains unresolved by this decision.
+
+6. Reference hw/lib directly instead of copying it into local ip_repo folders.
+   Consumers of custom project IPs also retain hw/projects as an IP repository.
+
+7. Give udp_checksum_calculator an explicit package root. User requested the
+   current working directory; combined with point 13, the proposed root is the
+   project's hw directory, located from the Tcl file rather than whichever
+   directory the caller happens to use. Make that destination explicit.
+
+8. Declare XPM libraries wherever the design requires them, both in the build
+   project and in exported IP metadata. Do not add unused libraries merely to
+   make every project look identical.
+
+9. Keep Python-to-Tcl parameter overrides only in quic_encrypt, where tests use
+   the mechanism to select encryption versus decryption. Remove the mechanism
+   from quic_segment and do not introduce it into the other projects.
+
+10. TESTNAME forwarding is not significant for the current harness: the user
+    confirmed it is not used by xsim here. The unused plusarg can be removed
+    during cleanup rather than standardized across projects.
+
+11. Preserve the differing harnesses and runtimes initially. Desired follow-up:
+    end simulation automatically once stimulus is complete and all expected
+    output packets have been received/checked. Sending the last input packet
+    alone is insufficient because processing and output may still be pending.
+    Retain a timeout for stalls or missing output.
+
+12. Preserve the hardware/project configuration differences; they are deliberate.
+
+13. Resolve project paths relative to the Tcl file, with a single derived
+    repository root for shared paths. Define generated-output destinations
+    explicitly as well. Avoid dependence on the invocation working directory.
+
+14. Move AES-GCM source generation into Tcl. Packaging and simulation should
+    invoke the same generation procedure before reading generated sources and
+    propagate generation failures. Preserve the existing generator arguments
+    unless changed separately. Remove the duplicate Makefile generation step
+    once the Tcl flow provides it.
+
+15. Preserve older library-core contracts: parameter configuration, interface
+    metadata and subcore dependencies remain project-specific where necessary.
+
+Implementation status: directory globbing only (2026-12-14)
+---------------------------------------------------------
+Scope was clarified to directory globbing and simulation-source separation,
+not the broader shared-driver refactor. The experimental shared lifecycle
+files were removed. Existing project entry points and build behavior remain.
+
+[DONE] All four projects discover local .sv/.v/.vhd/.vhdl production sources
+       from hw/hdl, with those source paths derived from the Tcl file.
+[DONE] Their top_sim and top_tb files moved unchanged into hw/sim. Simulation
+       discovers both directories; packaging/hardware discovers only hw/hdl.
+[DONE] Slang file lists, indexing directories, and affected directory
+       documentation updated for the two configured editor workspaces.
+
+Decision 1: PARTIAL. Local encryption production files are now discovered,
+            including quic_encrypt_mux. Missing shared production dependencies
+            in the IP script are still pending.
+Decision 2: PARTIAL. Local segmentation production files are now discovered
+            and the obsolete local header_extractor path points to its shared
+            location. Completing shared dependencies is still pending.
+Decision 3: PENDING. Production-top variable definitions not changed.
+Decision 4: PENDING. Clock-converter TUSER widths not changed.
+Decision 5: PENDING. Existing explicit shared-source duplicates not changed;
+            shared-library packaging remains deferred.
+Decision 6: PENDING. IP repository acquisition not changed.
+Decision 7: PENDING. Package-root behavior not changed.
+Decision 8: PENDING. XPM declarations not changed.
+Decision 9: PENDING. Existing parameter-override support not changed.
+Decision 10: PRESERVED. TESTNAME behavior not changed.
+Decision 11: PARTIAL. Simulation sources separated; durations preserved.
+             Automatic completion remains deferred.
+Decision 12: PRESERVED. Hardware-specific settings not changed.
+Decision 13: PARTIAL. Local RTL discovery is relative to the Tcl file. Other
+             paths, output directories and environment handling are unchanged.
+Decision 14: PENDING. AES-GCM generation remains in the Makefile.
+Decision 15: PRESERVED. Library-core scripts not changed.
+
+Validation for the glob-only change:
+  - Executed all eight discovery blocks with tclsh from an unrelated cwd.
+    Checked new-file discovery, language selection, header-file exclusion and
+    production/simulation directory separation using temporary fixtures.
+  - Compared all eight relocated RTL files byte-for-byte with the originals.
+  - Slang language server reports zero errors for quic_encrypt and quic_segment
+    after the moves (19 and 24 warnings respectively; RTL was not changed).
+  - Vivado packaging and simulation were not run. Existing packaging issues
+    marked pending above remain pending.

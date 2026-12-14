@@ -1,7 +1,7 @@
 # quic_segment editor support
 
 Open `quic_segment.code-workspace` at the repository root. It selects this
-project's `.slang/local/bin/slang-server` and checks `hw/hdl` plus the editor-only
+project's `.slang/local/bin/slang-server` and checks `hw/hdl`, `hw/sim`, and the editor-only
 simulation IP declarations under `stubs`.
 
 The local Linux x64 slang-server v0.3.1 executable was copied from the working

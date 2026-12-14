@@ -71,12 +71,19 @@ update_ip_catalog
 # Project Structure & IP Build
 #####################################
 
-read_verilog -sv "./hdl/sum_16_bit_words.sv"
-read_verilog -sv "./hdl/udp_pseudo_header_inserter.sv"
-read_verilog -sv "./hdl/udp_tree_summer.sv"
 read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/inter_structs.sv"
-read_verilog -sv "./hdl/udp_checksum_calculator.sv"
-read_verilog -sv "./hdl/udp_set_checksum.sv"
+# Discover local production RTL relative to this script. Shared dependencies
+# remain explicit; simulation wrappers live separately under hw/sim.
+set hw_dir [file normalize [file join [file dirname [info script]] ..]]
+foreach rtl_dir [list [file join $hw_dir hdl]] {
+    foreach rtl_file [lsort [glob -nocomplain -types f -directory $rtl_dir *.sv *.v *.vhd *.vhdl]] {
+        switch -- [file extension $rtl_file] {
+            .sv { read_verilog -sv $rtl_file }
+            .v { read_verilog $rtl_file }
+            .vhd - .vhdl { read_vhdl $rtl_file }
+        }
+    }
+}
 
 update_compile_order -fileset sources_1
 update_compile_order -fileset sim_1

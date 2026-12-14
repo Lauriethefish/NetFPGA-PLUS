@@ -2,7 +2,7 @@
 
 Open `quic_encrypt.code-workspace` from the repository root in VS Code. It opens
 only this project and selects its local slang-server binary. The configuration
-indexes `hw/hdl` and the editor-only external-module declarations, with
+indexes `hw/hdl`, `hw/sim`, and the editor-only external-module declarations, with
 `SIMULATION=1` and `top_tb` as the simulation top. Formatting is not configured.
 Opening the full repository also works: its `.slang/server.json` explicitly
 limits indexing to this same project and these stubs.
@@ -27,8 +27,8 @@ only by the editor configuration; never add them to Vivado source lists.
 Unused ports and parameters, and undriven outputs, are suppressed only inside
 these interface-only declarations.
 
-The build list includes all five RTL files in `hw/hdl` plus the shared header
-package and checksum helper. A default `1ns/1ps` timescale covers shared RTL
+The build list includes production RTL in `hw/hdl`, the simulation harness in
+`hw/sim`, and shared RTL dependencies. A default `1ns/1ps` timescale covers shared RTL
 without a timescale declaration.
 
 Both server configurations suppress `width-expand`, `port-width-expand`,

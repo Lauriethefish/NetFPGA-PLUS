@@ -123,12 +123,18 @@ read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/header_reconstructor.sv"
 read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/header_extractor.sv"
 read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/inter_structs.sv"
 read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/ip_header_calc.sv"
-read_verilog -sv "$::env(NF_DESIGN_DIR)/hw/hdl/quic_payload_protect.sv"
-read_verilog -sv "$::env(NF_DESIGN_DIR)/hw/hdl/quic_encrypt_single.sv"
-read_verilog -sv "$::env(NF_DESIGN_DIR)/hw/hdl/quic_encrypt_mux.sv"
-read_verilog -sv "$::env(NF_DESIGN_DIR)/hw/hdl/quic_encrypt.sv"
-read_verilog "$::env(NF_DESIGN_DIR)/hw/hdl/top_sim.v"
-read_verilog "$::env(NF_DESIGN_DIR)/hw/hdl/top_tb.v"
+# Discover local production RTL relative to this script. Shared dependencies
+# remain explicit; simulation wrappers live separately under hw/sim.
+set hw_dir [file normalize [file join [file dirname [info script]] ..]]
+foreach rtl_dir [list [file join $hw_dir hdl] [file join $hw_dir sim]] {
+    foreach rtl_file [lsort [glob -nocomplain -types f -directory $rtl_dir *.sv *.v *.vhd *.vhdl]] {
+        switch -- [file extension $rtl_file] {
+            .sv { read_verilog -sv $rtl_file }
+            .v { read_verilog $rtl_file }
+            .vhd - .vhdl { read_vhdl $rtl_file }
+        }
+    }
+}
 
 update_compile_order -fileset sources_1
 update_compile_order -fileset sim_1

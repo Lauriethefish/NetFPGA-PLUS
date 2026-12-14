@@ -256,12 +256,18 @@ set_property CONFIG.TDATA_NUM_BYTES ${datapath_width_byte} [get_ips axis_switch_
 
 read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/inter_structs.sv"
 read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/ip_header_calc.sv"
-read_verilog -sv "$::env(NF_DESIGN_DIR)/hw/hdl/padder.sv"
-read_verilog -sv "$::env(NF_DESIGN_DIR)/hw/hdl/incoming_filter.sv"
-read_verilog -sv "$::env(NF_DESIGN_DIR)/hw/hdl/axil_register_bank.sv"
-read_verilog -sv "$::env(NF_DESIGN_DIR)/hw/hdl/nf_datapath.sv"
-read_verilog -sv "$::env(NF_DESIGN_DIR)/hw/hdl/top_sim.sv"
-read_verilog "$::env(NF_DESIGN_DIR)/hw/hdl/top_tb.v"
+# Discover local production RTL relative to this script. Shared dependencies
+# remain explicit; simulation wrappers live separately under hw/sim.
+set hw_dir [file normalize [file join [file dirname [info script]] ..]]
+foreach rtl_dir [list [file join $hw_dir hdl] [file join $hw_dir sim]] {
+    foreach rtl_file [lsort [glob -nocomplain -types f -directory $rtl_dir *.sv *.v *.vhd *.vhdl]] {
+        switch -- [file extension $rtl_file] {
+            .sv { read_verilog -sv $rtl_file }
+            .v { read_verilog $rtl_file }
+            .vhd - .vhdl { read_vhdl $rtl_file }
+        }
+    }
+}
 
 update_compile_order -fileset sources_1
 update_compile_order -fileset sim_1
