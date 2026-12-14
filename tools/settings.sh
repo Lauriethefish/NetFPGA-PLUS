@@ -24,8 +24,21 @@
 #
 ### User defined
 export NFPLUS_FOLDER=${HOME}/NetFPGA-PLUS
-export BOARD_NAME=au280
-export NF_PROJECT_NAME=quic_encrypt
+# Pass a project name for scripts, or choose interactively when sourcing.
+if [ -n "${1:-}" ]; then
+    NF_PROJECT_NAME="$1"
+elif [ -t 0 ]; then
+    _nf_projects=()
+    for _nf_project in "$NFPLUS_FOLDER"/hw/projects/*; do
+        [ -f "$_nf_project/hw/Makefile" ] && _nf_projects+=("${_nf_project##*/}")
+    done
+    echo "Select a project:"
+    select NF_PROJECT_NAME in "${_nf_projects[@]}"; do
+        [ -n "$NF_PROJECT_NAME" ] && break
+    done
+    unset _nf_projects _nf_project
+fi
+export NF_PROJECT_NAME
 export PYTHON_BNRY=/home/lf540/NetFPGA-PLUS/.venv/bin/python3
 
 ### Don't change
@@ -37,36 +50,12 @@ export NF_WORK_DIR=/tmp/${USER}
 export PYTHONPATH=.:${NFPLUS_FOLDER}/tools/scripts/:${NF_DESIGN_DIR}/lib/Python:${NFPLUS_FOLDER}/tools/scripts/NFTest
 export DRIVER_FOLDER=${NFPLUS_FOLDER}/lib/sw/std/driver/${DRIVER_NAME}
 export APPS_FOLDER=${NFPLUS_FOLDER}/lib/sw/std/apps/${DRIVER_NAME}
-export BOARD_FILE_PATH=${NFPLUS_FOLDER}/hw/lib/xilinx/xilinx_shell_v1_0_0/open-nic-shell/board_files
 
 
 # Check sequence
 if [ ! -d ${NFPLUS_FOLDER} ] ; then
 	echo "Error: ${NFPLUS_FOLDER} is not found."
 	return -1
-fi
-
-if [ ${BOARD_NAME} != "au280" -a \
-     ${BOARD_NAME} != "au250" -a \
-     ${BOARD_NAME} != "au200" -a \
-     ${BOARD_NAME} != "au50"  -a \
-     ${BOARD_NAME} != "vcu1525" ] ; then 
-	echo "Error: ${BOARD_NAME} is not supported."
-	echo "    Supported boards are au280, au250, au200, au50, and vcu1525."
-	return -1
-else
-	board_name=`echo "puts [get_board_parts -quiet -latest_file_version \"*:${BOARD_NAME}:*\"]" | vivado -nolog -nojournal -mode tcl | grep xilinx` 
-	if [ ${BOARD_NAME} = "au280" ] ; then
-		device="xcu280-fsvh2892-2L-e"
-	elif [ ${BOARD_NAME} = "au250" ] ; then
-		device="xcu250-figd2104-2L-e"
-	elif [ ${BOARD_NAME} = "au200" ] ; then
-		device="xcu200-fsgd2104-2-e"
-	elif [ ${BOARD_NAME} = "au50" ] ; then
-		device="xcu50-fsvh2104-2-e"
-	elif [ ${BOARD_NAME} = "vcu1525" ] ; then
-		device="xcvu9p-fsgd2104-2L-e"
-	fi
 fi
 
 if [ ! -d ${NF_DESIGN_DIR} ] ; then
@@ -87,6 +76,10 @@ if [ ${VERSION} != ${vivado_version} -a \
 	return -1
 fi
 
+if [ -z "${BOARD_NAME:-}" ]; then
+    source "$NFPLUS_FOLDER/tools/board_settings.sh" || return 1
+fi
+
 source $NFPLUS_FOLDER/.venv/bin/activate
 
 echo "[ok]    Vivado Version (${VERSION}) has been checked."
@@ -95,7 +88,3 @@ echo "     BOARD_NAME     :   ${BOARD_NAME}"
 echo "     NF_PROJECT_NAME:   ${NF_PROJECT_NAME}"
 
 echo "Done..."
-
-export BOARD=${board_name}
-export DEVICE=${device}
-
