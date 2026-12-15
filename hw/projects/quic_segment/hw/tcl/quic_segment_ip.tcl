@@ -38,10 +38,15 @@ set top_module_file [file normalize ./hdl/quic_segment.sv]
 create_project -name ${top} -force -dir ${proj_dir} -part ${device}
 set_property source_mgmt_mode DisplayOnly [current_project]
 set_property top ${top} [current_fileset]
+
 read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/inter_structs.sv"
-# Discover local production RTL relative to this script. Shared dependencies
-# remain explicit; simulation wrappers live separately under hw/sim.
+read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/take_start_buf.sv"
+read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/add_start_buf.sv"
+read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/header_reconstructor.sv"
 read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/header_extractor.sv"
+read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/varint_pack.sv"
+read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/varint_parse.sv"
+
 set hw_dir [file normalize [file join [file dirname [info script]] ..]]
 foreach rtl_dir [list [file join $hw_dir hdl]] {
     foreach rtl_file [lsort [glob -nocomplain -types f -directory $rtl_dir *.sv *.v *.vhd *.vhdl]] {
