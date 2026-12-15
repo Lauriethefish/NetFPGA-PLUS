@@ -62,8 +62,8 @@ puts "Creating QUIC encryption setting IP"
 # set IP paths
 #####################################
 create_fileset -constrset -quiet constraints
-file copy ${public_repo_dir}/ ${repo_dir}
-set_property ip_repo_paths ${repo_dir} [current_fileset]
+set ip_repos_list [list $public_repo_dir]
+set_property ip_repo_paths ${ip_repos_list} [current_fileset]
 #####################################
 # Design Parameters on NF_DATAPATH
 #####################################
@@ -112,7 +112,8 @@ read_vhdl [list \
 
 # Reference the existing package so standalone builds have the dependency too.
 read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/inter_structs.sv"
-read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/ip_header_calc.sv"
+read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/header_reconstructor.sv"
+read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/header_extractor.sv"
 # Discover local production RTL relative to this script. Shared dependencies
 # remain explicit; simulation wrappers live separately under hw/sim.
 set hw_dir [file normalize [file join [file dirname [info script]] ..]]
