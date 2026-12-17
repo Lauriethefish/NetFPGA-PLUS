@@ -146,6 +146,8 @@ module quic_encrypt_single #(
         end
     end
 
+    wire [511:0] post_h2l_tuser;
+    assign aead_tuser = ($bits(quic_summary_header))'(post_h2l_tuser);
 
     axis_clock_converter_high_to_low high_to_low(
         .s_axis_aclk   (axis_aclk),
@@ -153,7 +155,7 @@ module quic_encrypt_single #(
         .s_axis_tdata  (in_buf_tdata),
         .s_axis_tready (in_buf_tready),
         .s_axis_tkeep  (in_buf_tkeep),
-        .s_axis_tuser  (in_buf_tuser),
+        .s_axis_tuser  (512'(in_buf_tuser)),
         .s_axis_tvalid (in_buf_tvalid),
         .s_axis_tlast  (in_buf_tlast),
 
@@ -162,7 +164,7 @@ module quic_encrypt_single #(
         .m_axis_tdata(aead_tdata),
         .m_axis_tready(aead_tready),
         .m_axis_tkeep(aead_tkeep),
-        .m_axis_tuser(aead_tuser),
+        .m_axis_tuser(post_h2l_tuser),
         .m_axis_tvalid(aead_tvalid),
         .m_axis_tlast(aead_tlast)
     );
@@ -189,13 +191,17 @@ module quic_encrypt_single #(
 
     wire out_buf_tag_match;
 
+    wire [511:0] post_l2h_tuser;
+    assign out_buf_tuser = post_l2h_tuser[$bits(quic_summary_header)-1:0];
+    assign out_buf_tag_match = post_l2h_tuser[$bits(quic_summary_header)];
+
     axis_clock_converter_low_to_high low_to_high (
         .s_axis_aclk    (aead_clk),
         .s_axis_aresetn (aead_resetn),
         .s_axis_tdata   (post_aead_tdata),
         .s_axis_tready  (),
         .s_axis_tkeep   (post_aead_tkeep),
-        .s_axis_tuser   ({post_aead_tuser, post_aead_tuser_tag_valid}),
+        .s_axis_tuser   ({post_aead_tuser_tag_valid, post_aead_tuser}),
         .s_axis_tvalid  (post_aead_tvalid),
         .s_axis_tlast   (post_aead_tlast),
 
@@ -205,7 +211,7 @@ module quic_encrypt_single #(
         // Always must have space in the output buffer
         .m_axis_tready ('1),
         .m_axis_tkeep  (out_buf_tkeep),
-        .m_axis_tuser  ({out_buf_tuser, out_buf_tag_match}),
+        .m_axis_tuser  (post_l2h_tuser),
         .m_axis_tvalid (out_buf_tvalid),
         .m_axis_tlast  (out_buf_tlast)
     );
