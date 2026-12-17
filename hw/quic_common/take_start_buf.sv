@@ -70,6 +70,7 @@ module take_start_buf
 
     reg got_headers_size;
     reg [7:0] headers_size_buf;
+    reg [7:0] remaining_headers_size_to_buf;
 
     assign s_axis_tready = (m_axis_tready || 
         output_buf_size <= C_AXIS_DATA_WIDTH/8 || voiding_packet)
@@ -118,12 +119,14 @@ module take_start_buf
             output_buf_flushed <= '1;
             headers_size_buf <= '0;
             voiding_packet <= '0;
+            remaining_headers_size_to_buf <= '0;
             got_headers_size <= '0;
             s_axis_tuser_len_remaining <= '0;
         end else begin
             if(is_new_packet && s_axis_tvalid && output_buf_flushed) begin
                 if(s_axis_headers_valid) begin
                     headers_size_buf <= s_axis_headers_size;
+                    remaining_headers_size_to_buf <= s_axis_headers_size;
                 end
                 s_axis_tuser_len_remaining <= s_axis_tuser_len;
                 got_headers_size <= '1;
@@ -149,12 +152,13 @@ module take_start_buf
                         // Buffer leftover data in the last headers transfer
                         if(buffered_headers_size + s_axis_tuser_len_current_transfer
                             > headers_size_buf) begin
-                            output_buf <= s_axis_tdata >> ((headers_size_buf - buffered_headers_size)*8);
-                            output_buf_size <= (buffered_headers_size + s_axis_tuser_len_current_transfer - headers_size_buf);
+                            output_buf <= s_axis_tdata >> (remaining_headers_size_to_buf*8);
+                            output_buf_size <= (s_axis_tuser_len_current_transfer - remaining_headers_size_to_buf);
                         end
 
                         buffered_headers_reg <= buffered_headers_reg | (s_axis_tdata_filtered << (buffered_headers_size*8));
                         buffered_headers_size <= buffered_headers_size + s_axis_tuser_len_current_transfer;
+                        remaining_headers_size_to_buf <= headers_size_buf - buffered_headers_size;
                     end 
                 end
 
