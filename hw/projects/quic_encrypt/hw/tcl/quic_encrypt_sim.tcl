@@ -74,6 +74,15 @@ set_property -dict [list CONFIG.OUTPUT_FILE $::env(NF_DESIGN_DIR)/test/single_lo
 reset_target all [get_ips axis_sim_record_ip0]
 generate_target all [get_ips axis_sim_record_ip0]
 
+create_ip -name axis_register_slice -vendor xilinx.com -library ip -version 1.1 -module_name axis_register_slice_1
+
+set_property CONFIG.HAS_TKEEP 1 [get_ips axis_register_slice_1]
+set_property CONFIG.HAS_TLAST 1 [get_ips axis_register_slice_1]
+set_property CONFIG.REG_CONFIG 8 [get_ips axis_register_slice_1]
+set_property CONFIG.TDATA_NUM_BYTES ${datapath_width_byte} [get_ips axis_register_slice_1]
+set_property CONFIG.TUSER_WIDTH 512 [get_ips axis_register_slice_1]
+
+
 # Clock converters used by the quic_encrypt wrapper.
 foreach {clock_converter_name clock_converter_ratio} {
     axis_clock_converter_high_to_low 2:1
@@ -116,6 +125,7 @@ read_vhdl [list \
     ${aes_gcm_src}/gen_rtl/top_aes_gcm.vhd]
 
 read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/inter_structs.sv"
+read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/quic_1rtt_header_gen.sv"
 read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/header_reconstructor.sv"
 read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/header_extractor.sv"
 read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/take_start_buf.sv"

@@ -4,7 +4,7 @@ module quic_encrypt #(
     parameter C_AXIS_DATA_WIDTH = 512,
     parameter C_AXIS_TUSER_WIDTH = 128,
     parameter NUM_MODULES=2,
-    parameter DECRYPT=1
+    parameter DECRYPT=0
 ) (
     input axis_aclk,
     input axis_resetn,
@@ -37,6 +37,13 @@ module quic_encrypt #(
     wire                           prot_axis_tvalid;
     wire                           prot_axis_tready;
     wire                           prot_axis_tlast;
+
+    wire [C_AXIS_DATA_WIDTH-1:0]   prot_axis_buf_tdata;
+    wire [C_AXIS_DATA_WIDTH/8-1:0] prot_axis_buf_tkeep;
+    wire quic_summary_header       prot_axis_buf_tuser;
+    wire                           prot_axis_buf_tvalid;
+    wire                           prot_axis_buf_tready;
+    wire                           prot_axis_buf_tlast;
     
 
     header_extractor #(
@@ -60,18 +67,35 @@ module quic_encrypt #(
         .m_axis_tlast (no_header_axis_tlast)
      );
 
+    axis_register_slice_1 out_reg_slice (
+        .aclk(axis_aclk),
+        .aresetn(axis_resetn),
+        .s_axis_tvalid(prot_axis_tvalid),
+        .s_axis_tready(prot_axis_tready),
+        .s_axis_tdata (prot_axis_tdata),
+        .s_axis_tkeep (prot_axis_tkeep),
+        .s_axis_tlast (prot_axis_tlast),
+        .s_axis_tuser (512'(prot_axis_tuser)),
+        .m_axis_tvalid(prot_axis_buf_tvalid),
+        .m_axis_tready(prot_axis_buf_tready),
+        .m_axis_tdata (prot_axis_buf_tdata),
+        .m_axis_tkeep (prot_axis_buf_tkeep),
+        .m_axis_tlast (prot_axis_buf_tlast),
+        .m_axis_tuser (prot_axis_buf_tuser)
+    );
+
     header_reconstructor #(
         .C_AXIS_DATA_WIDTH (C_AXIS_DATA_WIDTH),
         .C_AXIS_TUSER_WIDTH(C_AXIS_TUSER_WIDTH)
      ) header_reconstructor (
         .axis_aclk    (axis_aclk),
         .axis_resetn  (axis_resetn),
-        .s_axis_tdata (prot_axis_tdata),
-        .s_axis_tkeep (prot_axis_tkeep),
-        .s_axis_tuser (prot_axis_tuser),
-        .s_axis_tvalid(prot_axis_tvalid),
-        .s_axis_tready(prot_axis_tready),
-        .s_axis_tlast (prot_axis_tlast),
+        .s_axis_tdata (prot_axis_buf_tdata),
+        .s_axis_tkeep (prot_axis_buf_tkeep),
+        .s_axis_tuser (prot_axis_buf_tuser),
+        .s_axis_tvalid(prot_axis_buf_tvalid),
+        .s_axis_tready(prot_axis_buf_tready),
+        .s_axis_tlast (prot_axis_buf_tlast),
         .m_axis_tdata (m_axis_tdata),
         .m_axis_tkeep (m_axis_tkeep),
         .m_axis_tuser (m_axis_tuser),

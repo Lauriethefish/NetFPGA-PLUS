@@ -71,6 +71,14 @@ set datapath_width_bit    512
 set datapath_width_byte   [expr {${datapath_width_bit}/8}]
 update_ip_catalog
 
+create_ip -name axis_register_slice -vendor xilinx.com -library ip -version 1.1 -module_name axis_register_slice_1
+
+set_property CONFIG.HAS_TKEEP 1 [get_ips axis_register_slice_1]
+set_property CONFIG.HAS_TLAST 1 [get_ips axis_register_slice_1]
+set_property CONFIG.REG_CONFIG 8 [get_ips axis_register_slice_1]
+set_property CONFIG.TDATA_NUM_BYTES ${datapath_width_byte} [get_ips axis_register_slice_1]
+set_property CONFIG.TUSER_WIDTH 512 [get_ips axis_register_slice_1]
+
 # Clock converters used by the quic_encrypt wrapper.
 foreach {clock_converter_name clock_converter_ratio} {
     axis_clock_converter_high_to_low 2:1
@@ -82,7 +90,7 @@ foreach {clock_converter_name clock_converter_ratio} {
         CONFIG.HAS_TLAST {1} \
         CONFIG.IS_ACLK_ASYNC {0} \
         CONFIG.TDATA_NUM_BYTES ${datapath_width_byte} \
-        CONFIG.TUSER_WIDTH {128} \
+        CONFIG.TUSER_WIDTH {512} \
         CONFIG.ACLK_RATIO ${clock_converter_ratio} \
     ] [get_ips ${clock_converter_name}]
     generate_target all [get_ips ${clock_converter_name}]
@@ -112,6 +120,7 @@ read_vhdl [list \
 
 # Reference the existing package so standalone builds have the dependency too.
 read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/inter_structs.sv"
+read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/quic_1rtt_header_gen.sv"
 read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/take_start_buf.sv"
 read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/add_start_buf.sv"
 read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/header_reconstructor.sv"
