@@ -75,29 +75,12 @@ module quic_payload_protect #(
     wire [MAX_QUIC_HEADERS_LEN*8-1:0] quic_1rtt_header;
     wire [MAX_QUIC_HEADERS_LEN-1:0] quic_1rtt_header_keep;
 
-
-    wire [1:0] packet_number_length =
-        header_buf.quic_packet_number <= 8'hff ? 0 :
-        header_buf.quic_packet_number <= 16'hffff ? 1 :
-        header_buf.quic_packet_number <= 24'hffffff ? 2 : 3;
-    wire [7:0] header_length = 2 + packet_number_length + header_buf.quic_dcid_length;
-
-    assign quic_1rtt_header_keep = (MAX_QUIC_HEADERS_LEN)'('1) 
-        << (MAX_QUIC_HEADERS_LEN - header_length);
-
-    assign quic_1rtt_header[MAX_QUIC_HEADERS_LEN*8-1:MAX_QUIC_HEADERS_LEN*8-8]
-        = 8'b01000000 | 8'(packet_number_length);
-
-    wire [160-1:0] dcid_mask = 160'('1) << ((20 - header_buf.quic_dcid_length)*8);
-    wire [160-1:0] dcid_masked = dcid_mask & header_buf.quic_dcid;
-    wire [MAX_QUIC_HEADERS_LEN*8-8-1:0] dcid_masked_shifted =
-        (MAX_QUIC_HEADERS_LEN*8-8)'(dcid_masked) << ((MAX_QUIC_HEADERS_LEN-1-20)*8);
-
-    wire [7:0] packet_number_pos = MAX_QUIC_HEADERS_LEN-1-header_buf.quic_dcid_length-(packet_number_length+1);
-
-    assign quic_1rtt_header[MAX_QUIC_HEADERS_LEN*8-8-1:0] =
-        dcid_masked_shifted
-        | (MAX_QUIC_HEADERS_LEN*8-8)'(header_buf.quic_packet_number) << (packet_number_pos*8);
+    quic_1rtt_header_gen quic_1rtt_header_gen (
+        .tuser                (header_buf),
+        .quic_1rtt_header     (quic_1rtt_header),
+        .quic_1rtt_header_keep(quic_1rtt_header_keep),
+        .header_length        ()
+    );
 
     reg [MAX_QUIC_HEADERS_LEN*8-1:0] aad_input_buf;
     reg [MAX_QUIC_HEADERS_LEN-1:0] aad_keep_buf;

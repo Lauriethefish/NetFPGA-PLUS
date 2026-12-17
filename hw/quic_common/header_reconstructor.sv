@@ -26,22 +26,16 @@ module header_reconstructor #(
     // TODO: Find a nice way to share these constants.
 
     // Maximum length of QUIC 1-RTT headers in bytes.
-    localparam MAX_QUIC_HEADER_BYTES=1+20+4;
-    // Maximum length of Ether+UDP+IPv4+QUIC headers in bytes.
     localparam TOTAL_HEADER_BYTES=$bits(udp_header)/8+1+20+4;
+    localparam QUIC_1RTT_HEADER_BYTES=1+20+4;
 
     wire is_transfer_with_header;
 
     wire [7:0] full_headers_length;
-    wire [1:0] packet_number_length = 
-        s_axis_tuser.quic_packet_number < (9'h100) ? 0 : 
-        s_axis_tuser.quic_packet_number < (17'h10000) ? 1 :
-        s_axis_tuser.quic_packet_number < (25'h1000000) ? 2 : 3;
+    wire [7:0] quic_1rtt_headers_len;
 
-    assign full_headers_length = 8'($bits(udp_header)/8 
-        + 1 
-        + s_axis_tuser.quic_dcid_length
-        + (packet_number_length + 1));
+    assign full_headers_length = 8'($bits(udp_header)/8 +
+        quic_1rtt_headers_len);
 
     wire udp_header udp_header_reconstr = '{
         ether: '{
@@ -70,28 +64,22 @@ module header_reconstructor #(
         checksum: 0
     };
 
-    wire [$bits(udp_header)-1:0] reordered_udp_header = {<<8{udp_header_reconstr}};
-
     wire [TOTAL_HEADER_BYTES*8-1:0] full_headers;
+    assign full_headers[TOTAL_HEADER_BYTES*8-1:TOTAL_HEADER_BYTES*8-$bits(udp_header)] = udp_header_reconstr;
 
-    assign full_headers[$bits(udp_header)-1:0] = reordered_udp_header;
+    wire [TOTAL_HEADER_BYTES*8-1:0] full_headers_rev = {<<8{full_headers}};
 
-    assign full_headers[$bits(udp_header)+7:$bits(udp_header)] = 8'h40 | 8'(packet_number_length);
+    wire [QUIC_1RTT_HEADER_BYTES*8-1:0] quic_1rtt_headers;
+    assign full_headers[TOTAL_HEADER_BYTES*8-$bits(udp_header)-1:0] = quic_1rtt_headers;
+
+    quic_1rtt_header_gen quic_1rtt_header_gen (
+        .tuser                (s_axis_tuser),
+        .quic_1rtt_header     (quic_1rtt_headers),
+        .quic_1rtt_header_keep(),
+        .header_length        (quic_1rtt_headers_len)
+    );
 
     // Produce the DCID and packet number combination in the buffer
-
-    // Put the DCID back into the AXI byte order
-    wire [160-1:0] dcid_reodrered = {<<8{s_axis_tuser.quic_dcid}};
-    wire [160-1:0] dcid_mask = (1 << (s_axis_tuser.quic_dcid_length*8)) - 1;
-
-    wire [31:0] packet_no_reordered = {<<8{s_axis_tuser.quic_packet_number}};
-    wire [31:0] packet_no_aligned = packet_no_reordered >> (3 - packet_number_length)*8;
-
-    localparam DCID_PACKETNUM_SIZE = 160 + 32;
-    wire [DCID_PACKETNUM_SIZE-1:0] dcid_and_packet_num = DCID_PACKETNUM_SIZE'(dcid_reodrered & dcid_mask)
-        | (DCID_PACKETNUM_SIZE'(packet_no_aligned) << (s_axis_tuser.quic_dcid_length*8));
-
-    assign full_headers[TOTAL_HEADER_BYTES*8-1:$bits(udp_header)+8] = dcid_and_packet_num;
 
     reg [15:0] total_length_buf;
     wire [15:0] total_length = is_transfer_with_header ? (s_axis_tuser.payload_length + full_headers_length)
@@ -126,7 +114,7 @@ module header_reconstructor #(
         .s_axis_tready              (s_axis_tready),
         .s_axis_tkeep               (s_axis_tkeep),
         .s_axis_tdata               (s_axis_tdata),
-        .s_axis_headers_to_add      (full_headers),
+        .s_axis_headers_to_add      (full_headers_rev),
         .s_axis_headers_to_add_bytes(full_headers_length),
         .m_axis_tvalid              (m_axis_tvalid),
         .m_axis_tlast               (m_axis_tlast),
