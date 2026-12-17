@@ -113,6 +113,7 @@ module header_extractor #(
         .s_axis_tlast         (s_axis_tlast),
         .s_axis_tready        (s_axis_tready),
         .s_axis_tkeep         (s_axis_tkeep),
+        .s_axis_tuser_len     (s_axis_tuser[15:0]),
         .s_axis_tdata         (s_axis_tdata),
         .s_axis_headers_size  (full_headers_len),
         .s_axis_headers_valid (headers_valid),
