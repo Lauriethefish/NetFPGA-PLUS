@@ -69,7 +69,7 @@ module stream_frame_parser #(
     wire have_enough_payload_bytes =
         post_length_offset <= s_axis_tuser.payload_length;
 
-    wire length_matches = !has_len || ((stream_data_length - post_length_offset)
+    wire length_matches = !has_len || ((stream_data_length + post_length_offset)
         == s_axis_tuser.payload_length);
 
     wire is_valid_for_segmentation = length_matches && have_enough_payload_bytes
@@ -131,6 +131,7 @@ module stream_frame_parser #(
         .s_axis_tkeep         (s_axis_tkeep),
         .s_axis_tdata         (s_axis_tdata),
         .s_axis_headers_size  (8'(post_length_offset)),
+        .s_axis_tuser_len     (s_axis_tuser.payload_length),
         .s_axis_headers_valid (is_valid_for_segmentation),
         .m_axis_tvalid        (m_axis_tvalid),
         .m_axis_tlast         (m_axis_tlast),
