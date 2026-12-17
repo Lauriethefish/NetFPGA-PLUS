@@ -3,7 +3,6 @@
 `define C_M_AXIS_TUSER_WIDTH 128
 `define C_S_AXIS_TUSER_WIDTH 128
 
-(* unused *)
 module ip_header_calc
 (
     // Global clock/reset
