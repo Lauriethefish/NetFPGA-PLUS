@@ -232,8 +232,7 @@ module quic_encrypt_single #(
     reg allowing_current_packet;
     reg voiding_current_packet;
 
-    wire out_fifo_rd_en = (m_axis_tvalid && m_axis_tready) || (voiding_current_packet
-        && !output_is_new_packet);
+    wire out_fifo_rd_en = m_axis_tvalid && m_axis_tready;
     assign m_axis_tvalid = ~out_fifo_empty && (allowing_current_packet
         // Allow the voided packet to transfer through: it is discarded by the
         // parent module.
