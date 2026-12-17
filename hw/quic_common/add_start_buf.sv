@@ -62,7 +62,7 @@ module add_start_buf
         assign s_axis_tkeep_extended[i*8+7:i*8] = {8{s_axis_tkeep[i]}};
     end
     wire [C_AXIS_DATA_WIDTH-1:0] s_axis_tdata_filtered =
-        s_axis_tdata & s_axis_tkeep_extended;
+        s_axis_tdata;
 
     assign is_transfer_with_header = is_new_packet && !got_headers;
 
@@ -86,8 +86,9 @@ module add_start_buf
             end
 
             if(got_headers) begin
-                output_buf <= (output_buf >> (take_from_output_buf*C_AXIS_DATA_WIDTH) |
-                    insert_into_output_buf*(OUTPUT_BUF_SIZE'(s_axis_tdata_filtered) << (output_buf_size_after_take*8)));
+                output_buf <= OUTPUT_BUF_SIZE'(((OUTPUT_BUF_SIZE+C_AXIS_DATA_WIDTH)'(output_buf) | 
+                    insert_into_output_buf*((OUTPUT_BUF_SIZE+C_AXIS_DATA_WIDTH)'(s_axis_tdata_filtered) << (output_buf_size*8)))
+                        >> (take_from_output_buf*C_AXIS_DATA_WIDTH));
 
                 output_buf_size <= output_buf_size_after_take
                     + insert_into_output_buf*(s_axis_tkeep_bytes);

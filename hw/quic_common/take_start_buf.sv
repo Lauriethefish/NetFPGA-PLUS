@@ -95,7 +95,7 @@ module take_start_buf
         assign s_axis_tkeep_extended[i*8+7:i*8] = {8{s_axis_tkeep[i]}};
     end
     wire [C_AXIS_DATA_WIDTH-1:0] s_axis_tdata_filtered =
-        s_axis_tdata & s_axis_tkeep_extended;
+        s_axis_tdata;
 
     wire invalid_input_data = voiding_packet || (is_new_packet && !s_axis_headers_valid);
 
@@ -112,8 +112,9 @@ module take_start_buf
             voiding_packet <= '0;
         end else begin
             if(buffered_headers_size >= headers_size && !voiding_packet) begin
-                output_buf <= (output_buf >> (take_from_output_buf*C_AXIS_DATA_WIDTH) |
-                    insert_into_output_buf*(OUTPUT_BUF_SIZE'(s_axis_tdata_filtered) << (output_buf_size_after_take*8)));
+                output_buf <= OUTPUT_BUF_SIZE'(((OUTPUT_BUF_SIZE+C_AXIS_DATA_WIDTH)'(output_buf) | 
+                    insert_into_output_buf*((OUTPUT_BUF_SIZE+C_AXIS_DATA_WIDTH)'(s_axis_tdata_filtered) << (output_buf_size*8)))
+                        >> (take_from_output_buf*C_AXIS_DATA_WIDTH));
 
                 output_buf_size <= output_buf_size_after_take
                     + insert_into_output_buf*(s_axis_tkeep_bytes);
