@@ -125,7 +125,7 @@ module quic_encrypt_mux #(
     end
     generate
         for(genvar i = 0; i < NUM_MODULES; i++) begin : encrypt_mod
-            quic_encrypt_single #(
+            quic_encrypt_single_wrapper #(
                 .C_AXIS_DATA_WIDTH (C_AXIS_DATA_WIDTH),
                 .C_AXIS_TUSER_WIDTH(C_AXIS_TUSER_WIDTH),
                 .DECRYPT(DECRYPT)
