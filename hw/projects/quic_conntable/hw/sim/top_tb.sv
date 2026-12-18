@@ -75,7 +75,52 @@ module top_tb #(
             else $error("Wrong packet number decoded");
         wait (ready);
 
-        // Delete the value, and check this succeeds
+
+        // Read a different connection, and check this fails
+        @(posedge clk);
+        key.quic_dcid = 160'hACACACAD; // D instead of C
+        start_read = 1;
+        @(posedge clk);
+        start_read = 0;
+        wait (op_complete) @(posedge clk);
+        assert(!r_value_v);
+
+        // Add another entry for that connection.
+        // Note this entry will have the same hash (because our current
+        // hasher doesn't include connection ID)
+        @(posedge clk);
+        w_value.crypto_params = '0; // Instead of '1
+        start_write = 1;
+        @(posedge clk);
+        start_write = 0;
+        wait (op_complete) @(posedge clk);
+
+        // Read both entries and check this succeeds
+        @(posedge clk);
+        start_read = 1;
+        @(posedge clk);
+        start_read = 0;
+        wait (op_complete) @(posedge clk);
+        assert(r_value_v) else $error("Expected successful read");
+        assert(r_value.crypto_params == '0)
+            else $error("Wrong crypto parameters retrieved, expected '0");
+        assert(r_value.decoded_packet_number == 16'h1235)
+            else $error("Wrong packet number decoded");
+
+        @(posedge clk);
+        key.quic_dcid = 160'hACACACAC; // (first entry DCID)
+        start_read = 1;
+        @(posedge clk);
+        start_read = 0;
+        wait (op_complete) @(posedge clk);
+        assert(r_value_v) else $error("Expected successful read");
+        assert(r_value.crypto_params == ($bits(quic_crypto_params))'('1))
+            else $error("Wrong crypto parameters retrieved, expected '1");
+        assert(r_value.decoded_packet_number == 16'h1235)
+            else $error("Wrong packet number decoded");
+
+
+        // Delete the original entry, and check this succeeds
         @(posedge clk);
         start_delete = 1;
         @(posedge clk);

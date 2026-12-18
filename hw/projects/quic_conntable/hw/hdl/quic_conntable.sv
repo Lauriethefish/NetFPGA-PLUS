@@ -225,6 +225,7 @@ module quic_conntable #(
                     op_type_r <= DELETE;
                     state <= HASHING_INPUT;
                 end
+                slot_offset <= '0;
                 key_r <= key;
             end else if(state == HASHING_INPUT) begin
                 hash_r <= hash;
