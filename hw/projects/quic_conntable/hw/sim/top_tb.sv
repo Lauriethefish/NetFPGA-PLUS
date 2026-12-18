@@ -8,20 +8,20 @@ module top_tb #(
 
 
     wire ready;
-    quic_conn_key key;
+    quic_conn_key key = 0;
 
-    reg [1:0] packet_no_length;
-    reg [31:0] packet_no;
+    reg [1:0] packet_no_length = 0;
+    reg [31:0] packet_no = 0;
 
-    quic_conn_value w_value;
+    quic_conn_value w_value = 0;
     wire quic_conn_lookup_result r_value;
+    wire op_complete;
     wire r_value_v;
-    wire r_value_miss;
     wire delete_v;
 
-    reg start_read;
-    reg start_write;
-    reg start_delete;
+    reg start_read = 0;
+    reg start_write = 0;
+    reg start_delete = 0;
 
 
     always #(CORE_PERIOD / 2) clk = ~clk;
@@ -67,12 +67,36 @@ module top_tb #(
         @(posedge clk);
         start_read = 0;
 
-        wait(r_value_v) begin
-            @(posedge clk);
-        end
-        
-        assert(r_value.crypto_params == w_value.crypto_params);
-        assert(r_value.decoded_packet_number == 16'h1235);
+        wait (op_complete) @(posedge clk);
+        assert(r_value_v) else $error("Expected successful read");
+        assert(r_value.crypto_params == w_value.crypto_params)
+            else $error("Wrong crypto parameters retrieved");
+        assert(r_value.decoded_packet_number == 16'h1235)
+            else $error("Wrong packet number decoded");
+        wait (ready);
+
+        // Delete the value, and check this succeeds
+        @(posedge clk);
+        start_delete = 1;
+        @(posedge clk);
+        start_delete = 0;
+        wait (op_complete) @(posedge clk);
+        assert(delete_v)
+            else $error("Expected successful delete");
+        @(posedge clk);
+        wait(ready);
+
+        // Delete the same value again, and check that fails
+        @(posedge clk);
+        start_delete = 1;
+        @(posedge clk);
+        start_delete = 0;
+        wait (op_complete) @(posedge clk);
+        assert(~delete_v)
+            else $error("Delete succeeded when key wasn't present");
+        @(posedge clk);
+        wait(ready);
+
 
         repeat (10) @(posedge clk);
         $finish;
@@ -88,9 +112,9 @@ module top_tb #(
         .packet_no_length(packet_no_length),
         .packet_no       (packet_no),
         .w_value         (w_value),
+        .op_complete     (op_complete),
         .r_value         (r_value),
         .r_value_v       (r_value_v),
-        .r_value_miss    (r_value_miss),
         .delete_v        (delete_v),
         .start_read      (start_read),
         .start_write     (start_write),

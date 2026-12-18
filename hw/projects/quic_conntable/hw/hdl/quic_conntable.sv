@@ -36,14 +36,18 @@ module quic_conntable #(
 
     input quic_conn_value w_value,
     output quic_conn_lookup_result r_value,
+
+    // 1 when the operation is complete and ready will be 1 next cycle.
+    output op_complete,
     // 1 if r_value is a valid set of connection parameters
     output r_value_v,
-    // 1 if the read has completed, but has come back with no value.
-    output r_value_miss,
+    // Asserted when a delete succeeds
+    output delete_v,
 
-    // Read on rising edge. Indicate the beginning of a read or write operation.
+    // Read on rising edge. Indicate the beginning of a read, write or delete operation.
     input start_read,
-    input start_write
+    input start_write,
+    input start_delete
 
 );
     typedef enum logic [2:0] { 
@@ -52,6 +56,12 @@ module quic_conntable #(
         FULL,
         DELETED
     } slot_state;
+
+    typedef enum logic [1:0] {
+        READ,
+        WRITE,
+        DELETE
+    } op_type;
 
     typedef struct packed {
         quic_conn_key key;
@@ -98,6 +108,8 @@ module quic_conntable #(
         // Second and later cycles of entry lookup.
         LOOKING_UP_ENTRY,
 
+        DELETING_ENTRY,
+
         // Post entry lookup:
         WRITING_WHOLE_ENTRY,
         WRITING_UPDATED_PACKET_NUM_AND_OUTPUTTING
@@ -112,7 +124,7 @@ module quic_conntable #(
 
     reg [31:0] hash_r;
 
-    reg is_read_op;
+    op_type op_type_r;
     wire [31:0] hash;
 
 
@@ -135,7 +147,8 @@ module quic_conntable #(
     reg found_match;
 
     assign wr_en = state == WRITING_WHOLE_ENTRY
-        || (state == WRITING_UPDATED_PACKET_NUM_AND_OUTPUTTING && found_match);
+        || (state == WRITING_UPDATED_PACKET_NUM_AND_OUTPUTTING && found_match)
+        || (state == DELETING_ENTRY && found_match);
 
     hasher hasher (
         .conn_key(key_r),
@@ -148,15 +161,20 @@ module quic_conntable #(
 
     reg [61:0] computed_full_packet_no_r;
 
-    assign entry_to_write.state = FULL;
+    assign entry_to_write.state = state == DELETING_ENTRY ? DELETED : FULL;
     assign entry_to_write.key = key_r;
     assign entry_to_write.value = state == WRITING_WHOLE_ENTRY ? w_value_r
-        : matching_value_with_updated_packet_no;
+        : state == WRITING_UPDATED_PACKET_NUM_AND_OUTPUTTING ? matching_value_with_updated_packet_no
+        : '0;
 
     assign r_value.crypto_params = matching_value.crypto_params;
     assign r_value.decoded_packet_number = computed_full_packet_no_r;
+    assign op_complete = state == WRITING_UPDATED_PACKET_NUM_AND_OUTPUTTING ||
+        state == DELETING_ENTRY ||
+        state == WRITING_WHOLE_ENTRY;
+
     assign r_value_v = state == WRITING_UPDATED_PACKET_NUM_AND_OUTPUTTING && found_match;
-    assign r_value_miss = state == WRITING_UPDATED_PACKET_NUM_AND_OUTPUTTING && !found_match;
+    assign delete_v = state == DELETING_ENTRY && found_match;
 
     wire [61:0] computed_full_packet_no;
     quic_packet_number_calc quic_packet_number_calc (
@@ -178,7 +196,7 @@ module quic_conntable #(
             state <= READY;                    // The slot used to look up the matching entry is the
 
             key_r <= '0;
-            is_read_op <= '0;
+            op_type_r <= READ;
             slot_offset <= '0;
             matching_value <= '0;
             found_match <= '0;
@@ -191,16 +209,21 @@ module quic_conntable #(
         end else begin
             if(state == READY) begin
                 if(start_read) begin
-                    is_read_op <= 1;
+                    op_type_r <= READ;
                     state <= HASHING_INPUT;
                     packet_no_r <= packet_no;
                     packet_no_length_r <= packet_no_length;
                 end
 
                 if(start_write) begin
-                    is_read_op <= 0;
+                    op_type_r <= WRITE;
                     state <= HASHING_INPUT;
                     w_value_r <= w_value;
+                end
+
+                if(start_delete) begin
+                    op_type_r <= DELETE;
+                    state <= HASHING_INPUT;
                 end
                 key_r <= key;
             end else if(state == HASHING_INPUT) begin
@@ -212,11 +235,13 @@ module quic_conntable #(
                 if(read_entry_empty || read_entry_matches) begin
                     found_match <= read_entry_matches;
                     matching_value <= read_entry.value;
-                    if(is_read_op) begin
+                    if(op_type_r == READ) begin
                         computed_full_packet_no_r <= computed_full_packet_no;
                         state <= WRITING_UPDATED_PACKET_NUM_AND_OUTPUTTING;
-                    end else begin
+                    end else if(op_type_r == WRITE) begin
                         state <= WRITING_WHOLE_ENTRY;
+                    end else if(op_type_r == DELETE) begin
+                        state <= DELETING_ENTRY;
                     end
                     // The slot used to look up the matching entry is the
                     // previous slot.
@@ -229,7 +254,8 @@ module quic_conntable #(
                     state <= LOOKING_UP_ENTRY;                    
                 end
             end else if(state == WRITING_WHOLE_ENTRY
-                || state == WRITING_UPDATED_PACKET_NUM_AND_OUTPUTTING) begin
+                || state == WRITING_UPDATED_PACKET_NUM_AND_OUTPUTTING
+                || state == DELETING_ENTRY) begin
                 state <= READY;
             end
         end
