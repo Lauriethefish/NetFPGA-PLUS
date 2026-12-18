@@ -6,36 +6,25 @@ module top_tb #(
     reg clk = 0;
     reg rst = 1;
 
-    always #(CORE_PERIOD / 2) clk = ~clk;
-
-    // Example connection key.
-    quic_conn_key key = '{
-        src_ip: 32'hABCDABCD,
-        src_port: 16'd8080,
-        dst_ip: 32'hCDEFCDEF,
-        dst_port: 16'd443,
-        quic_dcid: 160'hACACACAC,
-        quic_dcid_length_bytes: 4
-    };
-
-    quic_conn_value w_value = '{
-        crypto_params: '{
-            key: CRYPTO_PARAM_SIZE'('1),
-            packet_protection_iv: CRYPTO_PARAM_SIZE'('1),
-            header_protection: CRYPTO_PARAM_SIZE'('1)
-        },
-        most_recent_packet_number: 62'h1234
-    };
-
-    wire quic_conn_lookup_result r_value;
-
-    wire r_value_v;
-
-    reg start_read = 0;
-    reg start_write = 0;
-    reg [31:0] packet_no_for_read = 32'h35;
 
     wire ready;
+    quic_conn_key key;
+
+    reg [1:0] packet_no_length;
+    reg [31:0] packet_no;
+
+    quic_conn_value w_value;
+    wire quic_conn_lookup_result r_value;
+    wire r_value_v;
+    wire r_value_miss;
+    wire delete_v;
+
+    reg start_read;
+    reg start_write;
+    reg start_delete;
+
+
+    always #(CORE_PERIOD / 2) clk = ~clk;
 
     initial begin
         repeat (100) @(negedge clk);
@@ -45,13 +34,35 @@ module top_tb #(
 
 
         // Store connection parameters.
+        // Example connection key.
+        key = '{
+            src_ip: 32'hABCDABCD,
+            src_port: 16'd8080,
+            dst_ip: 32'hCDEFCDEF,
+            dst_port: 16'd443,
+            quic_dcid: 160'hACACACAC,
+            quic_dcid_length_bytes: 4
+        };
+        w_value = '{
+            crypto_params: '{
+                key: CRYPTO_PARAM_SIZE'('1),
+                packet_protection_iv: CRYPTO_PARAM_SIZE'('1),
+                header_protection: CRYPTO_PARAM_SIZE'('1)
+            },
+            most_recent_packet_number: 62'h1234
+        };
+
         start_write = 1;
+        
         @(posedge clk);
         start_write = 0;
         wait (ready);
         @(posedge clk);
 
         // Read same connection back.
+        packet_no = 32'h35;
+        packet_no_length = 0;
+
         start_read = 1;
         @(posedge clk);
         start_read = 0;
@@ -64,7 +75,6 @@ module top_tb #(
         assert(r_value.decoded_packet_number == 16'h1235);
 
         repeat (10) @(posedge clk);
-
         $finish;
     end
 
@@ -75,12 +85,15 @@ module top_tb #(
         .rst             (rst),
         .key             (key),
         .ready           (ready),
-        .packet_no_length(0), // 1 byte
-        .packet_no       (packet_no_for_read),
+        .packet_no_length(packet_no_length),
+        .packet_no       (packet_no),
         .w_value         (w_value),
         .r_value         (r_value),
         .r_value_v       (r_value_v),
+        .r_value_miss    (r_value_miss),
+        .delete_v        (delete_v),
         .start_read      (start_read),
-        .start_write     (start_write)
+        .start_write     (start_write),
+        .start_delete    (start_delete)
     );
 endmodule
