@@ -32,7 +32,7 @@ module padder #(
     wire [15:0] s_axis_tuser_length = s_axis_tuser[15:0];
     wire need_to_pad = (s_axis_tuser_length < MIN_FRAME_LEN) && is_new_packet;
 
-    wire [C_AXIS_DATA_WIDTH/8-1:0] padded_tkeep = s_axis_tkeep | ((1 << MIN_FRAME_LEN) - 1);
+    wire [C_AXIS_DATA_WIDTH/8-1:0] padded_tkeep = (1 << MIN_FRAME_LEN) - 1;
     wire [C_AXIS_TUSER_WIDTH-1:0] padded_tuser = 
         {s_axis_tuser[C_AXIS_TUSER_WIDTH-1:16], 16'(MIN_FRAME_LEN)};
 
