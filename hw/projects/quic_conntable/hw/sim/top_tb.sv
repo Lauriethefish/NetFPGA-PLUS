@@ -84,8 +84,145 @@ module top_tb #(
         assert(expect_success || !delete_v) else $error("Delete succeeded when it should've failed");
     endtask
 
-    initial begin
+    // Example connection key/values set up in initial begin
+    // Used throughout the tests.
+    quic_conn_key conn1_key;
+    quic_conn_value conn1_value;
 
+    quic_conn_key conn2_key;
+    quic_conn_value conn2_value;
+
+    task delete_notpresent_fails_test;
+        $display("Deleting key not present fails test--");
+
+        perform_delete(conn2_key, 0);
+    endtask
+
+    task delete_prevents_later_read_test;
+        $display("Delete prevents later read test--");
+
+        perform_write(conn1_key, conn1_value);
+        perform_delete(conn1_key, 1);
+        verify_read(conn1_key, 0, 0, '0, 0);
+    endtask
+
+    task read_returns_stored_test;
+        $display("Read returns stored value test--");
+
+        perform_write(conn1_key, conn1_value);
+        verify_read(conn1_key, 32'h00, 0, '{
+            crypto_params: conn1_value.crypto_params,
+            // Within the window of +-(1/2 * 256), 1300 is the decode for a packet
+            // number of 00.
+            decoded_packet_number: 16'h1300
+        }, 1);
+    endtask
+
+    // Verifies that the packet ID computation during reads also updates
+    // the stored packet ID
+    task changes_packet_id_test;
+        $display("Changes packet ID test--");
+
+        perform_write(conn1_key, conn1_value);
+        verify_read(conn1_key, 32'h00, 0, '{
+            crypto_params: conn1_value.crypto_params,
+            decoded_packet_number: 16'h1300
+        }, 1);
+
+        verify_read(conn1_key, 32'h81, 0, '{
+            crypto_params: conn1_value.crypto_params,
+                // Verifies the stored packet number is updated by a read.
+
+                // 0x1300 + 0x80 + 1 (half the window size + 1) is 0x1381
+                // So packet 0x81 should get extended to 0x1381
+                // Without the earlier read for this connection, the most recent packet number will be
+                // 0x12FF, causing 0x81 to get extended to 0x1281.
+            decoded_packet_number: 16'h1381
+        }, 1);
+    endtask
+
+    task changes_packet_id_test_nofirstread;
+        $display("Changes packet ID test, without the first read--");
+
+        perform_write(conn1_key, conn1_value);
+
+        verify_read(conn1_key, 32'h81, 0, '{
+            crypto_params: conn1_value.crypto_params,
+                // Without the earlier read for this connection, the most recent packet number will be
+                // 0x12FF, causing 0x81 to get extended to 0x1281.
+            decoded_packet_number: 16'h1281
+        }, 1);
+    endtask
+
+    
+    // Verifies that two connections with collisive hashes don't overlap with each other
+    task collisions_test;
+        $display("Collisive hashes test--");
+
+        perform_write(conn1_key, conn1_value);
+        verify_read(conn1_key, 32'h00, 0, '{
+            crypto_params: conn1_value.crypto_params,
+            // Within the window of +-(1/2 * 256), 1300 is the decode for a packet
+            // number of 00.
+            decoded_packet_number: 16'h1300
+        }, 1);
+
+        // Read a different connection, and check this fails
+        verify_read(conn2_key, 32'h00, 0, '0, 0);
+
+        // Add another entry for that connection.
+        // Note this entry will have the same hash (because our current
+        // hasher doesn't include connection ID)
+        perform_write(conn2_key, conn2_value);
+
+        // Read both entries and check this succeeds
+        verify_read(conn2_key, 32'h35, 0, '{
+            crypto_params: conn2_value.crypto_params,
+            decoded_packet_number: 16'h1235
+        }, 1);
+
+        verify_read(conn1_key, 32'h00, 0, '{
+            crypto_params: conn1_value.crypto_params,
+            decoded_packet_number: 16'h1300
+        }, 1);
+
+
+        // Delete connection 1
+        perform_delete(conn1_key, 1);
+
+
+        // Check second entry still accessible! i.e. probe chain not broken
+        verify_read(conn2_key, 32'h35, 0, '{
+            crypto_params: conn2_value.crypto_params,
+            decoded_packet_number: 16'h1235
+        }, 1);
+    endtask
+
+    initial begin
+        // Set up stock connections for use during tests
+
+        conn1_key = '{
+            src_ip: 32'hABCDABCD,
+            src_port: 16'd8080,
+            dst_ip: 32'hCDEFCDEF,
+            dst_port: 16'd443,
+            quic_dcid: 160'hACACACAC,
+            quic_dcid_length_bytes: 4
+        };
+
+        conn1_value = '{
+            crypto_params: '{
+                key: CRYPTO_PARAM_SIZE'('1),
+                packet_protection_iv: CRYPTO_PARAM_SIZE'('1),
+                header_protection: CRYPTO_PARAM_SIZE'('1)
+            },
+            most_recent_packet_number: 62'h12FF
+        };
+        conn2_key = conn1_key;
+        conn2_value = conn1_value;
+
+        conn2_key.quic_dcid = 160'hACACACAD; // D instead of C
+        conn2_value.most_recent_packet_number = 62'h1234;
 
         repeat (100) @(negedge clk);
         rst = 0;
@@ -93,86 +230,16 @@ module top_tb #(
         @(posedge clk);
 
         begin
-            quic_conn_key conn1_key = '{
-                src_ip: 32'hABCDABCD,
-                src_port: 16'd8080,
-                dst_ip: 32'hCDEFCDEF,
-                dst_port: 16'd443,
-                quic_dcid: 160'hACACACAC,
-                quic_dcid_length_bytes: 4
-            };
-
-            quic_conn_value conn1_value = '{
-                crypto_params: '{
-                    key: CRYPTO_PARAM_SIZE'('1),
-                    packet_protection_iv: CRYPTO_PARAM_SIZE'('1),
-                    header_protection: CRYPTO_PARAM_SIZE'('1)
-                },
-                most_recent_packet_number: 62'h12FF
-            };
-            quic_conn_key conn2_key = conn1_key;
-            quic_conn_value conn2_value = conn1_value;
-
-            conn2_key.quic_dcid = 160'hACACACAD; // D instead of C
-            conn2_value.most_recent_packet_number = 62'h1234;
-
-
-            perform_write(conn1_key, conn1_value);
-            verify_read(conn1_key, 32'h00, 0, '{
-                crypto_params: conn1_value.crypto_params,
-                // Within the window of +-(1/2 * 256), 1300 is the decode for a packet
-                // number of 00.
-                decoded_packet_number: 16'h1300
-            }, 1);
-
-            // Read a different connection, and check this fails
-            verify_read(conn2_key, 32'h00, 0, '0, 0);
-
-            // Add another entry for that connection.
-            // Note this entry will have the same hash (because our current
-            // hasher doesn't include connection ID)
-            perform_write(conn2_key, conn2_value);
-
-
-
-            // Read both entries and check this succeeds
-            verify_read(conn2_key, 32'h35, 0, '{
-                crypto_params: conn2_value.crypto_params,
-                decoded_packet_number: 16'h1235
-            }, 1);
-
-            verify_read(conn1_key, 32'h81, 0, '{
-                crypto_params: conn1_value.crypto_params,
-                // Verifies the stored packet number is updated by a read.
-
-                // 0x1300 + 0x80 + 1 (half the window size + 1) is 0x1381
-                // So packet 0x81 should get extended to 0x1381
-                // Without the earlier read for this connection, the most recent packet number will be
-                // 0x12FF, causing 0x81 to get extended to 0x1281.
-                decoded_packet_number: 16'h1381
-            }, 1);
-
-
-            // Delete connection 1
-            perform_delete(conn1_key, 1);
-
-            // Delete the same value again, and check that fails
-            perform_delete(conn1_key, 0);
-
-
-            // Check second entry still accessible! i.e. probe chain not broken
-            verify_read(conn2_key, 32'h35, 0, '{
-                crypto_params: conn2_value.crypto_params,
-                decoded_packet_number: 16'h1235
-            }, 1);
-
-            // Delete second entry and look it up. Verify the lookup fails.
-            perform_delete(conn2_key, 1);
-            verify_read(conn2_key, 32'h35, 0, '0, 0);
-
-            repeat (10) @(posedge clk);
-            $finish;
+            read_returns_stored_test();
+            delete_notpresent_fails_test();
+            delete_prevents_later_read_test();
+            changes_packet_id_test();
+            changes_packet_id_test_nofirstread();
+            collisions_test();
         end
+
+        repeat (10) @(posedge clk);
+        $finish;
     end
 
     quic_conntable #(
