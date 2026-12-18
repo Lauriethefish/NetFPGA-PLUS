@@ -68,7 +68,7 @@ module top_tb #(
         wait(op_complete) @(posedge clk);
     endtask
 
-    task perform_delete(
+    task verify_delete(
         input quic_conn_key delete_key,
         input expect_success
     );
@@ -95,14 +95,14 @@ module top_tb #(
     task delete_notpresent_fails_test;
         $display("Deleting key not present fails test--");
 
-        perform_delete(conn2_key, 0);
+        verify_delete(conn2_key, 0);
     endtask
 
     task delete_prevents_later_read_test;
         $display("Delete prevents later read test--");
 
         perform_write(conn1_key, conn1_value);
-        perform_delete(conn1_key, 1);
+        verify_delete(conn1_key, 1);
         verify_read(conn1_key, 0, 0, '0, 0);
     endtask
 
@@ -188,7 +188,7 @@ module top_tb #(
 
 
         // Delete connection 1
-        perform_delete(conn1_key, 1);
+        verify_delete(conn1_key, 1);
 
 
         // Check second entry still accessible! i.e. probe chain not broken
@@ -196,6 +196,44 @@ module top_tb #(
             crypto_params: conn2_value.crypto_params,
             decoded_packet_number: 16'h1235
         }, 1);
+    endtask
+
+    function quic_conn_key compute_conni_key(int unsigned i);
+        automatic quic_conn_key conni_key = conn2_key;
+        conni_key.src_port = 16'(i);
+        conni_key.quic_dcid = 160'(i);
+        return conni_key;
+    endfunction
+
+    function quic_conn_value compute_conni_value(int unsigned i);
+        automatic quic_conn_value conni_value = conn2_value;
+        conni_value.crypto_params.key = i;
+        return conni_value;
+    endfunction
+
+    // Stores a large number of connections, and checks they can all be
+    // retrieved.
+    task many_connections_test(
+        input int unsigned num_connections
+    );
+        $display("Many connections test--");
+
+        $display("Writing connections...");
+        for(int unsigned i = 0; i < num_connections; i++) begin
+            automatic quic_conn_key conni_key = compute_conni_key(i);
+            automatic quic_conn_value conni_value = compute_conni_value(i);
+            perform_write(conni_key, conni_value);
+        end
+
+        $display("Reading connections...");
+        for(int unsigned i = 0; i < num_connections; i++) begin
+            automatic quic_conn_key conni_key = compute_conni_key(i);
+            automatic quic_conn_value conni_value = compute_conni_value(i);
+            verify_read(conni_key, 8'h35, 0, '{
+                crypto_params: conni_value.crypto_params,
+                decoded_packet_number: 62'h1235
+            }, 1);
+        end
     endtask
 
     initial begin
@@ -236,6 +274,8 @@ module top_tb #(
             changes_packet_id_test();
             changes_packet_id_test_nofirstread();
             collisions_test();
+
+            many_connections_test(1024 * 100);
         end
 
         repeat (10) @(posedge clk);
@@ -243,7 +283,7 @@ module top_tb #(
     end
 
     quic_conntable #(
-        .NUM_ENTRIES(1024)
+        .NUM_ENTRIES(1024 * 128)
      ) quic_conntable (
         .clk             (clk),
         .rst             (rst),

@@ -8,7 +8,7 @@ module hasher
 
     // TODO: Test some more hash functions and find something with better
     // distribution.
-    assign hash = (conn_key.src_ip * 13) ^ (conn_key.dst_ip * 47)
-        ^ ((conn_key.src_port << 16) * 11) ^ (conn_key.dst_port * 17);
+    assign hash = (conn_key.src_ip * 53939) ^ (conn_key.dst_ip * 48119)
+        ^ (32'(conn_key.src_port) * 68483) ^ (32'(conn_key.dst_port) * 83983);
 
 endmodule

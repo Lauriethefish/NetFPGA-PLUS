@@ -116,4 +116,4 @@ set_property generic $sim_parameters [get_filesets sim_1]
 puts "Simulation parameter overrides: $sim_parameters"
 
 launch_simulation -simset sim_1 -mode behavioral
-run 1000us
+run 1000000us
