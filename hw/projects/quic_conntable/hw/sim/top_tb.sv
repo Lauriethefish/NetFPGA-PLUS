@@ -137,11 +137,39 @@ module top_tb #(
         @(posedge clk);
         start_delete = 0;
         wait (op_complete) @(posedge clk);
-        assert(~delete_v)
+        assert(!delete_v)
             else $error("Delete succeeded when key wasn't present");
         @(posedge clk);
         wait(ready);
 
+        // Check second entry still accessible! i.e. probe chain not broken
+        @(posedge clk);
+        key.quic_dcid = 160'hACACACAD; // (second entry DCID)
+        start_read = 1;
+        @(posedge clk);
+        start_read = 0;
+        wait (op_complete) @(posedge clk);
+        assert(r_value_v)
+            else $error("Second key not accessible after colliding key deleted is probe sequence correct?");
+
+
+        // Delete the second entry, and finally look it up, check this fails
+        @(posedge clk);
+        key.quic_dcid = 160'hACACACAD; // (second entry DCID)
+        start_delete = 1;
+        @(posedge clk);
+        start_delete = 0;
+        wait(op_complete) @(posedge clk);
+        assert(delete_v);
+
+        @(posedge clk);
+        key.quic_dcid = 160'hACACACAD; // (second entry DCID)
+        start_read = 1;
+        @(posedge clk);
+        start_read = 0;
+        wait (op_complete) @(posedge clk);
+        assert(!r_value_v)
+            else $error("Second key still accessible after delete!");
 
         repeat (10) @(posedge clk);
         $finish;
