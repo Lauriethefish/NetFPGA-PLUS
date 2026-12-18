@@ -134,9 +134,8 @@ module take_start_buf
             end
 
             if(got_headers_size && buffered_headers_size >= headers_size_buf && !voiding_packet) begin
-                output_buf <= OUTPUT_BUF_SIZE'(((OUTPUT_BUF_SIZE+C_AXIS_DATA_WIDTH)'(output_buf) | 
-                    insert_into_output_buf*((OUTPUT_BUF_SIZE+C_AXIS_DATA_WIDTH)'(s_axis_tdata_filtered) << (output_buf_size*8)))
-                        >> (take_from_output_buf*C_AXIS_DATA_WIDTH));
+                output_buf <= (output_buf >> (take_from_output_buf*C_AXIS_DATA_WIDTH) |
+                    insert_into_output_buf*(OUTPUT_BUF_SIZE'(s_axis_tdata_filtered) << (output_buf_size_after_take*8)));
 
                 output_buf_size <= output_buf_size_after_take
                     + insert_into_output_buf*(s_axis_tuser_len_current_transfer);
