@@ -150,7 +150,7 @@ module take_start_buf
 
                 if(!voiding_packet && got_headers_size && !got_all_headers) begin
                     // Buffer leftover data in the last headers transfer
-                    got_all_headers <= got_all_headers | (buffered_headers + s_axis_tuser_len_current_transfer >= headers_size_buf);
+                    got_all_headers <= got_all_headers | ((buffered_headers_size + s_axis_tuser_len_current_transfer) >= headers_size_buf);
 
                     if(s_axis_tuser_len_current_transfer > remaining_headers_size_to_buf) begin
                         output_buf <= s_axis_tdata >> (remaining_headers_size_to_buf*8);
