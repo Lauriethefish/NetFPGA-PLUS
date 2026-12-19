@@ -68,7 +68,8 @@ module take_start_buf
         end
     endgenerate
 
-    reg got_headers_size;
+    reg got_headers_size; // Read the headers size from the parent module, which supplies it to us.
+    reg got_all_headers; // Read all the header bytes.
     reg [7:0] headers_size_buf;
     reg [7:0] remaining_headers_size_to_buf;
 
@@ -119,6 +120,7 @@ module take_start_buf
             output_buf_flushed <= '1;
             headers_size_buf <= '0;
             voiding_packet <= '0;
+            got_all_headers <= '0;
             remaining_headers_size_to_buf <= '0;
             got_headers_size <= '0;
             s_axis_tuser_len_remaining <= '0;
@@ -133,7 +135,7 @@ module take_start_buf
                 voiding_packet <= ~s_axis_headers_valid;
             end
 
-            if(got_headers_size && buffered_headers_size >= headers_size_buf && !voiding_packet) begin
+            if(got_headers_size && got_all_headers && !voiding_packet) begin
                 output_buf <= (output_buf >> (take_from_output_buf*C_AXIS_DATA_WIDTH) |
                     insert_into_output_buf*(OUTPUT_BUF_SIZE'(s_axis_tdata_filtered) << (output_buf_size_after_take*8)));
 
@@ -146,19 +148,19 @@ module take_start_buf
                     output_buf_flushed <= '0;
                 end
 
-                if(!voiding_packet) begin
-                    if(got_headers_size && buffered_headers_size < headers_size_buf) begin
-                        // Buffer leftover data in the last headers transfer
-                        if(buffered_headers_size + s_axis_tuser_len_current_transfer
-                            > headers_size_buf) begin
-                            output_buf <= s_axis_tdata >> (remaining_headers_size_to_buf*8);
-                            output_buf_size <= (s_axis_tuser_len_current_transfer - remaining_headers_size_to_buf);
-                        end
+                if(!voiding_packet && got_headers_size && !got_all_headers) begin
+                    // Buffer leftover data in the last headers transfer
+                    got_all_headers <= got_all_headers | (buffered_headers + s_axis_tuser_len_current_transfer >= headers_size_buf);
 
-                        buffered_headers_reg <= buffered_headers_reg | (s_axis_tdata_filtered << (buffered_headers_size*8));
-                        buffered_headers_size <= buffered_headers_size + s_axis_tuser_len_current_transfer;
-                        remaining_headers_size_to_buf <= headers_size_buf - buffered_headers_size;
-                    end 
+                    if(s_axis_tuser_len_current_transfer > remaining_headers_size_to_buf) begin
+                        output_buf <= s_axis_tdata >> (remaining_headers_size_to_buf*8);
+                        output_buf_size <= (s_axis_tuser_len_current_transfer - remaining_headers_size_to_buf);
+                    end
+
+                    buffered_headers_reg <= buffered_headers_reg | (s_axis_tdata_filtered << (buffered_headers_size*8));
+                    buffered_headers_size <= buffered_headers_size + s_axis_tuser_len_current_transfer;
+                    remaining_headers_size_to_buf <= headers_size_buf - buffered_headers_size;
+
                 end
 
                 s_axis_tuser_len_remaining <= (s_axis_tuser_len_remaining <= C_AXIS_DATA_WIDTH/8) ? 
