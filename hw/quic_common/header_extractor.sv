@@ -1,6 +1,7 @@
 `timescale 1ns / 1ps
 
 import inter_structs::*;
+import quic_conn_structs::*;
 
 // Extracts Ether/IP/UDP/QUIC headers from the datastream.
 // Only pass QUIC 1-RTT packets into this interface.
@@ -23,7 +24,7 @@ module header_extractor #(
 
     output [C_AXIS_DATA_WIDTH-1:0] m_axis_tdata,
     output [C_AXIS_DATA_WIDTH/8-1:0] m_axis_tkeep,
-    output quic_summary_header m_axis_tuser,
+    output quic_early_header_parse m_axis_tuser,
     output m_axis_tvalid,
     input m_axis_tready,
     output m_axis_tlast
@@ -63,23 +64,26 @@ module header_extractor #(
         : quic_packet_number_length_bytes == 3 ? max_length_packet_number[31:8]
         : max_length_packet_number;
 
-    wire quic_summary_header summary_header = '{
-        src_mac: ether_header.src_addr,
-        dst_mac: ether_header.dst_addr,
-        src_addr: ipv4_header.src_addr,
-        dst_addr: ipv4_header.dst_addr,
-        src_port: udp_header.src_port,
-        dst_port: udp_header.dst_port,
-        dscp: ipv4_header.dscp,
-        ecn: ipv4_header.ecn,
-        ttl: ipv4_header.ttl,
-        quic_packet_number: quic_packet_number,
+    wire quic_early_header_parse summary_header = '{
+        udpip: '{
+            src_mac: ether_header.src_addr,
+            dst_mac: ether_header.dst_addr,
+            src_addr: ipv4_header.src_addr,
+            dst_addr: ipv4_header.dst_addr,
+            src_port: udp_header.src_port,
+            dst_port: udp_header.dst_port,
+            dscp: ipv4_header.dscp,
+            ecn: ipv4_header.ecn,
+            ttl: ipv4_header.ttl,
+            identification: ipv4_header.identification
+        },
+        quic_trunc_packet_number: quic_packet_number,
+        quic_trunc_packet_number_length: quic_packet_number_length_bytes - 1,
         quic_dcid: quic_headers[MAX_QUIC_HEADER_BYTES*8-9:MAX_QUIC_HEADER_BYTES*8-(8+160)],
         quic_dcid_length: 5'(dcid_length_buf),
+                    order_id: 0, // Assigned later in the pipeline
         payload_length: 16'(udp_header.length - 8
-            - 1 - quic_dcid_length_bytes - quic_packet_number_length_bytes),
-        identification: ipv4_header.identification,
-        order_id: 0 // Assigned later in the pipeline
+            - 1 - quic_dcid_length_bytes - quic_packet_number_length_bytes)
     };
     assign m_axis_tuser = summary_header;
 

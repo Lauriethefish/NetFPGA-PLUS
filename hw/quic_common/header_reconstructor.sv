@@ -1,4 +1,5 @@
 import inter_structs::*;
+import quic_conn_structs::*;
 
 module header_reconstructor #(
     parameter unsigned C_AXIS_DATA_WIDTH = 512,
@@ -9,7 +10,7 @@ module header_reconstructor #(
 
     input [C_AXIS_DATA_WIDTH-1:0] s_axis_tdata,
     input [C_AXIS_DATA_WIDTH/8-1:0] s_axis_tkeep,
-    input quic_summary_header s_axis_tuser,
+    input quic_early_header_parse s_axis_tuser,
     input s_axis_tvalid,
     output s_axis_tready,
     input s_axis_tlast,
@@ -39,27 +40,27 @@ module header_reconstructor #(
 
     wire udp_header udp_header_reconstr = '{
         ether: '{
-            dst_addr: s_axis_tuser.dst_mac,
-            src_addr: s_axis_tuser.src_mac,
+            dst_addr: s_axis_tuser.udpip.dst_mac,
+            src_addr: s_axis_tuser.udpip.src_mac,
             ethertype: 16'h0800
         },
         ipv4: '{
             version: 4,
             ihl: 5,
-            dscp: s_axis_tuser.dscp,
-            ecn: s_axis_tuser.ecn,
+            dscp: s_axis_tuser.udpip.dscp,
+            ecn: s_axis_tuser.udpip.ecn,
             total_length: s_axis_tuser.payload_length + full_headers_length - $bits(ether_header)/8,
-            identification: s_axis_tuser.identification,
+            identification: s_axis_tuser.udpip.identification,
             flags: 0,
             frag_offset: 0,
-            ttl: s_axis_tuser.ttl,
+            ttl: s_axis_tuser.udpip.ttl,
             protocol: 8'h11,
             header_checksum: 0, // Calculate later
-            src_addr: s_axis_tuser.src_addr,
-            dst_addr: s_axis_tuser.dst_addr
+            src_addr: s_axis_tuser.udpip.src_addr,
+            dst_addr: s_axis_tuser.udpip.dst_addr
         },
-        src_port: s_axis_tuser.src_port,
-        dst_port: s_axis_tuser.dst_port,
+        src_port: s_axis_tuser.udpip.src_port,
+        dst_port: s_axis_tuser.udpip.dst_port,
         length: s_axis_tuser.payload_length + full_headers_length - $bits(ether_header)/8 - $bits(ipv4_header)/8,
         checksum: 0
     };

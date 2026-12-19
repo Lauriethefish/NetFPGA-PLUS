@@ -1,6 +1,6 @@
 `timescale 1ns / 1ps
 
-import inter_structs::*;
+import quic_conn_structs::*;
 
 // Carries out QUIC payload protection on a packet, using AES-GCM AEAD
 module quic_payload_protect #(
@@ -12,14 +12,14 @@ module quic_payload_protect #(
 
     input [C_AXIS_DATA_WIDTH-1:0]   s_axis_tdata,
     input [C_AXIS_DATA_WIDTH/8-1:0] s_axis_tkeep,
-    input quic_summary_header       s_axis_tuser,
+    input quic_full_header_parse    s_axis_tuser,
     input                           s_axis_tvalid,
     output                          s_axis_tready,
     input                           s_axis_tlast,
 
     output [C_AXIS_DATA_WIDTH-1:0]       m_axis_tdata,
     output [C_AXIS_DATA_WIDTH/8-1:0]     m_axis_tkeep,
-    output quic_summary_header           m_axis_tuser,
+    output quic_early_header_parse       m_axis_tuser,
     output                               m_axis_tuser_tag_valid,
     output                               m_axis_tvalid,
     output reg                           m_axis_tlast
@@ -33,35 +33,25 @@ module quic_payload_protect #(
 
     localparam unsigned AES_BLOCKS_PER_TRANSFER = C_AXIS_DATA_WIDTH/AES_BLOCK_SIZE;
 
-    // Constant parameters for now. TODO: Wire these in from cryptographic
-    // parameter storage.
-    wire [KEY_LENGTH*8-1:0] key = 'd4;
-    wire [NONCE_LENGTH*8-1:0] packet_protection_iv = 'd5;
+    quic_full_header_parse header_buf;
 
-    quic_summary_header header_buf;
-    wire [NONCE_LENGTH*8-1:0] packet_nonce = packet_protection_iv 
-        ^ (NONCE_LENGTH*8)'(header_buf.quic_packet_number);
+    // Constant parameters for now.
+    wire [KEY_LENGTH*8-1:0] key = header_buf.crypto_params.key;
 
+    wire [NONCE_LENGTH*8-1:0] packet_nonce = header_buf.crypto_params.packet_protection_iv;
 
-    wire [7:0] payload_len_mod_blocksize = 8'(header_buf.payload_length % (AES_BLOCK_SIZE/8));
+    wire [7:0] payload_len_mod_blocksize = 8'(header_buf.early_parse.payload_length % (AES_BLOCK_SIZE/8));
 
-    wire quic_summary_header modified_header = '{
-        src_mac: header_buf.src_mac,
-        dst_mac: header_buf.dst_mac,
-        src_addr: header_buf.src_addr,
-        dst_addr: header_buf.dst_addr,
-        src_port: header_buf.src_port,
-        dst_port: header_buf.dst_port,
-        dscp: header_buf.dscp,
-        ecn: header_buf.ecn,
-        ttl: header_buf.ttl,
+    wire quic_early_header_parse modified_header = '{
+        udpip: header_buf.early_parse.udpip,
         // Include AES tag
-        payload_length: header_buf.payload_length + (DECRYPT ? -AES_BLOCK_SIZE/8 : AES_BLOCK_SIZE/8),
-        identification: header_buf.identification,
-        order_id: header_buf.order_id,
-        quic_packet_number: header_buf.quic_packet_number,
-        quic_dcid: header_buf.quic_dcid,
-        quic_dcid_length: header_buf.quic_dcid_length
+        payload_length: header_buf.early_parse.payload_length
+             + (DECRYPT ? -AES_BLOCK_SIZE/8 : AES_BLOCK_SIZE/8),
+        order_id: header_buf.early_parse.order_id,
+        quic_trunc_packet_number: header_buf.early_parse.quic_trunc_packet_number,
+        quic_trunc_packet_number_length: header_buf.early_parse.quic_trunc_packet_number_length,
+        quic_dcid: header_buf.early_parse.quic_dcid,
+        quic_dcid_length: header_buf.early_parse.quic_dcid_length
     };
     assign m_axis_tuser = modified_header;
 
@@ -76,7 +66,7 @@ module quic_payload_protect #(
     wire [MAX_QUIC_HEADERS_LEN-1:0] quic_1rtt_header_keep;
 
     quic_1rtt_header_gen quic_1rtt_header_gen (
-        .tuser                (header_buf),
+        .tuser                (header_buf.early_parse),
         .quic_1rtt_header     (quic_1rtt_header),
         .quic_1rtt_header_keep(quic_1rtt_header_keep),
         .header_length        ()
@@ -92,7 +82,7 @@ module quic_payload_protect #(
 
     reg [3:0] block_idx;
     reg [15:0] bytes_sent_to_aes_gcm;
-    wire [15:0] remaining_payload_bytes = header_buf.payload_length - bytes_sent_to_aes_gcm;
+    wire [15:0] remaining_payload_bytes = header_buf.early_parse.payload_length - bytes_sent_to_aes_gcm;
     wire [15:0] remaining_payload_bytes_without_tag = 
         remaining_payload_bytes - DECRYPT*(AES_BLOCK_SIZE/8);
 
@@ -190,7 +180,7 @@ module quic_payload_protect #(
     // Decryption only
     reg [15:0] output_bytes_received_from_aes;
     wire [15:0] output_bytes_remaining_from_aes =
-        header_buf.payload_length - output_bytes_received_from_aes - AES_BLOCK_SIZE/8;
+        header_buf.early_parse.payload_length - output_bytes_received_from_aes - AES_BLOCK_SIZE/8;
 
 
     // Only add the tag to the output when we are in decrypt mode.
@@ -339,7 +329,7 @@ module quic_payload_protect #(
 
                 m_axis_tlast <= m_axis_tlast | (gcm_block_is_valid && gcm_is_last_block)
                     // Handle 0 length packet, which never has any plaintext generated so won't meet the above condition.
-                    | (DECRYPT && header_buf.payload_length == AES_BLOCK_SIZE/8);
+                    | (DECRYPT && header_buf.early_parse.payload_length == AES_BLOCK_SIZE/8);
             end
         end
     end
