@@ -74,7 +74,7 @@ module take_start_buf
     reg [7:0] remaining_headers_size_to_buf;
 
     assign s_axis_tready = (m_axis_tready || 
-        output_buf_size <= C_AXIS_DATA_WIDTH/8 || voiding_packet)
+        output_buf_size < C_AXIS_DATA_WIDTH/8 || voiding_packet)
             // For new input packets, require that the output has been
             // fully flushed.
             // Note we can't just check the output buf is empty
@@ -90,9 +90,8 @@ module take_start_buf
     assign m_axis_tdata = output_buf[C_AXIS_DATA_WIDTH-1:0];
     assign m_axis_tvalid = (m_axis_tlast ||
         output_buf_size >= C_AXIS_DATA_WIDTH/8) 
-        && buffered_headers_size >= headers_size_buf
-        && !voiding_packet
-        && got_headers_size;
+        && got_all_headers
+        && !voiding_packet;
 
     assign m_axis_tlast = is_new_packet && output_buf_size <= C_AXIS_DATA_WIDTH/8
         && buffered_headers_size > 0;
