@@ -48,7 +48,7 @@ import random
 # Only simulation is supported here. This standalone IP must be integrated
 # into the QUIC pipeline before it can be tested on hardware.
 if isHW():
-    raise SystemExit("quic_encrypt is a standalone simulation/IP project")
+    raise SystemExit("quic_segment is a standalone simulation/IP project")
 
 nftest_init(sim_loop = [], hw_config = [])
 
