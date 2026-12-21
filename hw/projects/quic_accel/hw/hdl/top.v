@@ -251,25 +251,25 @@ module top #(
   wire        s_axil_rready;
   wire [1:0]  s_axil_bresp;
 
-  wire [31:0] s_axil_dp0_awaddr;
-  wire [2:0]  s_axil_dp0_awprot;
-  wire        s_axil_dp0_awvalid;
-  wire        s_axil_dp0_awready;
-  wire [31:0] s_axil_dp0_wdata;
-  wire  [3:0] s_axil_dp0_wstrb;
-  wire        s_axil_dp0_wvalid;
-  wire        s_axil_dp0_wready;
-  wire        s_axil_dp0_bvalid;
-  wire        s_axil_dp0_bready;
-  wire [31:0] s_axil_dp0_araddr;
-  wire [2:0]  s_axil_dp0_arprot;
-  wire        s_axil_dp0_arvalid;
-  wire        s_axil_dp0_arready;
-  wire [31:0] s_axil_dp0_rdata;
-  wire [1:0]  s_axil_dp0_rresp;
-  wire        s_axil_dp0_rvalid;
-  wire        s_axil_dp0_rready;
-  wire [1:0]  s_axil_dp0_bresp;
+  wire [31:0] s_axil_dp0_awaddr  = s_axil_awaddr;
+  wire [2:0]  s_axil_dp0_awprot  = s_axil_awprot;
+  wire        s_axil_dp0_awvalid = s_axil_awvalid;
+  wire        s_axil_dp0_awready = s_axil_awready;
+  wire [31:0] s_axil_dp0_wdata   = s_axil_wdata;
+  wire  [3:0] s_axil_dp0_wstrb   = s_axil_wstrb;
+  wire        s_axil_dp0_wvalid  = s_axil_wvalid;
+  wire        s_axil_dp0_wready  = s_axil_wready;
+  wire        s_axil_dp0_bvalid  = s_axil_bvalid;
+  wire        s_axil_dp0_bready  = s_axil_bready;
+  wire [31:0] s_axil_dp0_araddr  = s_axil_araddr;
+  wire [2:0]  s_axil_dp0_arprot  = s_axil_arprot;
+  wire        s_axil_dp0_arvalid = s_axil_arvalid;
+  wire        s_axil_dp0_arready = s_axil_arready;
+  wire [31:0] s_axil_dp0_rdata   = s_axil_rdata;
+  wire [1:0]  s_axil_dp0_rresp   = s_axil_rresp;
+  wire        s_axil_dp0_rvalid  = s_axil_rvalid;
+  wire        s_axil_dp0_rready  = s_axil_rready;
+  wire [1:0]  s_axil_dp0_bresp   = s_axil_bresp;
 
   wire [31:0] s_axil_dp1_awaddr;
   wire [2:0]  s_axil_dp1_awprot;
@@ -473,49 +473,6 @@ module top #(
   // Void input data on datapath 1.
   assign axis_phy_i_1_tready = 1'b1;
   assign axis_dma_i_1_tready = 1'b1;
-
-  axi_crossbar_0 u_interconnect(
-		.aclk          (core_clk),
-		.aresetn       (!core_rst),
-		.s_axi_awaddr  (s_axil_awaddr),
-		.s_axi_awprot  (3'b010),
-		.s_axi_awvalid (s_axil_awvalid),
-		.s_axi_awready (s_axil_awready),
-		.s_axi_wdata   (s_axil_wdata  ),
-		.s_axi_wstrb   (4'hf),
-		.s_axi_wvalid  (s_axil_wvalid ),
-		.s_axi_wready  (s_axil_wready ),
-		.s_axi_bresp   (s_axil_bresp  ),
-		.s_axi_bvalid  (s_axil_bvalid ),
-		.s_axi_bready  (s_axil_bready ),
-		.s_axi_araddr  (s_axil_araddr[31:0]),
-		.s_axi_arprot  (3'b010),
-		.s_axi_arvalid (s_axil_arvalid ),
-		.s_axi_arready (s_axil_arready ),
-		.s_axi_rdata   (s_axil_rdata   ),
-		.s_axi_rresp   (s_axil_rresp   ),
-		.s_axi_rvalid  (s_axil_rvalid  ),
-		.s_axi_rready  (s_axil_rready  ),
-		.m_axi_awaddr  ({/*s_axil_dp1_awaddr[31:0] ,*/s_axil_dp0_awaddr[31:0]}),
-		.m_axi_awprot  (),
-		.m_axi_awvalid ({/*s_axil_dp1_awvalid,*/s_axil_dp0_awvalid}),
-		.m_axi_awready ({/*s_axil_dp1_awready,*/s_axil_dp0_awready}),
-		.m_axi_wdata   ({/*s_axil_dp1_wdata  ,*/s_axil_dp0_wdata  }),
-		.m_axi_wstrb   ({/*s_axil_dp1_wstrb  ,*/s_axil_dp0_wstrb  }),
-		.m_axi_wvalid  ({/*s_axil_dp1_wvalid ,*/s_axil_dp0_wvalid }),
-		.m_axi_wready  ({/*s_axil_dp1_wready ,*/s_axil_dp0_wready }),
-		.m_axi_bresp   ({/*s_axil_dp1_bresp  ,*/s_axil_dp0_bresp  }),
-		.m_axi_bvalid  ({/*s_axil_dp1_bvalid ,*/s_axil_dp0_bvalid }),
-		.m_axi_bready  ({/*s_axil_dp1_bready ,*/s_axil_dp0_bready }),
-		.m_axi_araddr  ({/*s_axil_dp1_araddr ,*/s_axil_dp0_araddr }),
-		.m_axi_arprot  (),
-		.m_axi_arvalid ({/*s_axil_dp1_arvalid,*/s_axil_dp0_arvalid}),
-		.m_axi_arready ({/*s_axil_dp1_arready,*/s_axil_dp0_arready}),
-		.m_axi_rdata   ({/*s_axil_dp1_rdata  ,*/s_axil_dp0_rdata  }),
-		.m_axi_rresp   ({/*s_axil_dp1_rresp  ,*/s_axil_dp0_rresp  }),
-		.m_axi_rvalid  ({/*s_axil_dp1_rvalid ,*/s_axil_dp0_rvalid }),
-		.m_axi_rready  ({/*s_axil_dp1_rready ,*/s_axil_dp0_rready }) 
-	);
 
   axi_clock_converter_0 u_clk_conv (
     .s_axi_aclk    (axil_aclk_250m),
