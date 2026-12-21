@@ -41,6 +41,11 @@ module take_start_buf
 );
     localparam unsigned OUTPUT_BUF_SIZE = C_AXIS_DATA_WIDTH*2;
 
+    wire [7:0] buffered_headers_size_in_transfers =
+        (buffered_headers_size / (C_AXIS_DATA_WIDTH/8))
+        * (C_AXIS_DATA_WIDTH/8);
+
+
     reg [OUTPUT_BUF_SIZE-1:0] output_buf;
     reg [7:0] output_buf_size;
     reg output_buf_flushed;
@@ -94,7 +99,7 @@ module take_start_buf
         && !voiding_packet;
 
     assign m_axis_tlast = is_new_packet && output_buf_size <= C_AXIS_DATA_WIDTH/8
-        && buffered_headers_size > 0;
+        && got_all_headers;
 
     assign m_axis_tkeep = output_buf_size < C_AXIS_DATA_WIDTH/8 ?
         (1 << output_buf_size) - 1 : '1;
@@ -106,11 +111,9 @@ module take_start_buf
     wire [C_AXIS_DATA_WIDTH-1:0] s_axis_tdata_filtered =
         s_axis_tdata;
 
-    wire invalid_input_data = voiding_packet || (is_new_packet && !s_axis_headers_valid);
-
     always_ff @(posedge axis_aclk) begin
         if(!axis_resetn || (m_axis_tlast && m_axis_tready && m_axis_tvalid)
-            || (invalid_input_data && s_axis_tlast && s_axis_tready && s_axis_tvalid)) begin
+            || (voiding_packet && s_axis_tlast && s_axis_tready && s_axis_tvalid)) begin
             buffered_headers_reg <= '0;
             buffered_headers_size <= '0;
             output_buf <= '0;
@@ -134,7 +137,7 @@ module take_start_buf
                 voiding_packet <= ~s_axis_headers_valid;
             end
 
-            if(got_headers_size && got_all_headers && !voiding_packet) begin
+            if(got_all_headers && !voiding_packet) begin
                 output_buf <= (output_buf >> (take_from_output_buf*C_AXIS_DATA_WIDTH) |
                     insert_into_output_buf*(OUTPUT_BUF_SIZE'(s_axis_tdata_filtered) << (output_buf_size_after_take*8)));
 
@@ -156,7 +159,8 @@ module take_start_buf
                         output_buf_size <= (s_axis_tuser_len_current_transfer - remaining_headers_size_to_buf);
                     end
 
-                    buffered_headers_reg <= buffered_headers_reg | (s_axis_tdata_filtered << (buffered_headers_size*8));
+                    // Note, the left shift here is always by an integer multiple of the AXI data width.                    
+                    buffered_headers_reg <= buffered_headers_reg | (s_axis_tdata_filtered << (buffered_headers_size_in_transfers)*8);
                     buffered_headers_size <= buffered_headers_size + s_axis_tuser_len_current_transfer;
                     remaining_headers_size_to_buf <= headers_size_buf - buffered_headers_size;
 

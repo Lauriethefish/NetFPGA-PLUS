@@ -31,6 +31,14 @@ module quic_encrypt #(
     wire                           no_header_axis_tready;
     wire                           no_header_axis_tlast;
 
+    wire [C_AXIS_DATA_WIDTH-1:0]   no_header_axis_slice_tdata;
+    wire [C_AXIS_DATA_WIDTH/8-1:0] no_header_axis_slice_tkeep;
+    wire quic_summary_header       no_header_axis_slice_tuser;
+    wire                           no_header_axis_slice_tvalid;
+    wire                           no_header_axis_slice_tready;
+    wire                           no_header_axis_slice_tlast;
+
+
     wire [C_AXIS_DATA_WIDTH-1:0]   prot_axis_tdata;
     wire [C_AXIS_DATA_WIDTH/8-1:0] prot_axis_tkeep;
     wire quic_summary_header       prot_axis_tuser;
@@ -114,6 +122,27 @@ module quic_encrypt #(
         .m_axis_tuser (prot_axis_buf_tuser)
     );
 
+    // Break timing paths by adding register slice at output of the header extractor.
+    wire [511:0] no_header_axis_slice_tuser_tmp;
+    assign no_header_axis_slice_tuser = ($bits(quic_summary_header))'(no_header_axis_slice_tuser_tmp);
+
+    axis_register_slice_1 pre_mux_reg_slice (
+        .aclk(axis_aclk),
+        .aresetn(axis_resetn),
+        .s_axis_tvalid(no_header_axis_tvalid),
+        .s_axis_tready(no_header_axis_tready),
+        .s_axis_tdata (no_header_axis_tdata),
+        .s_axis_tkeep (no_header_axis_tkeep),
+        .s_axis_tlast (no_header_axis_tlast),
+        .s_axis_tuser (512'(no_header_axis_tuser)),
+        .m_axis_tvalid(no_header_axis_slice_tvalid),
+        .m_axis_tready(no_header_axis_slice_tready),
+        .m_axis_tdata (no_header_axis_slice_tdata),
+        .m_axis_tkeep (no_header_axis_slice_tkeep),
+        .m_axis_tlast (no_header_axis_slice_tlast),
+        .m_axis_tuser (no_header_axis_slice_tuser_tmp)
+    );
+
     header_reconstructor #(
         .C_AXIS_DATA_WIDTH (C_AXIS_DATA_WIDTH),
         .C_AXIS_TUSER_WIDTH(C_AXIS_TUSER_WIDTH)
@@ -159,12 +188,12 @@ module quic_encrypt #(
      ) quic_encrypt_mux (
         .axis_aclk    (axis_aclk),
         .axis_resetn  (axis_resetn),
-        .s_axis_tdata (no_header_axis_tdata),
-        .s_axis_tkeep (no_header_axis_tkeep),
-        .s_axis_tuser (no_header_axis_tuser),
-        .s_axis_tvalid(no_header_axis_tvalid),
-        .s_axis_tready(no_header_axis_tready),
-        .s_axis_tlast (no_header_axis_tlast),
+        .s_axis_tdata (no_header_axis_slice_tdata),
+        .s_axis_tkeep (no_header_axis_slice_tkeep),
+        .s_axis_tuser (no_header_axis_slice_tuser),
+        .s_axis_tvalid(no_header_axis_slice_tvalid),
+        .s_axis_tready(no_header_axis_slice_tready),
+        .s_axis_tlast (no_header_axis_slice_tlast),
         .m_axis_tdata (prot_axis_tdata),
         .m_axis_tkeep (prot_axis_tkeep),
         .m_axis_tuser (prot_axis_tuser),

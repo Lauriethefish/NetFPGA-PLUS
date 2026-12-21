@@ -102,7 +102,7 @@ foreach {clock_converter_name clock_converter_ratio} {
     set_property -dict [list \
         CONFIG.HAS_TKEEP {1} \
         CONFIG.HAS_TLAST {1} \
-        CONFIG.IS_ACLK_ASYNC {0} \
+        CONFIG.IS_ACLK_ASYNC {1} \
         CONFIG.TDATA_NUM_BYTES ${datapath_width_byte} \
         CONFIG.TUSER_WIDTH {512} \
         CONFIG.ACLK_RATIO ${clock_converter_ratio} \

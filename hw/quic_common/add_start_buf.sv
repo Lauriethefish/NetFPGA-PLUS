@@ -87,7 +87,7 @@ module add_start_buf
 
             if(got_headers) begin
                 output_buf <= (output_buf >> (take_from_output_buf*C_AXIS_DATA_WIDTH) |
-                    insert_into_output_buf*(OUTPUT_BUF_SIZE'(s_axis_tdata_filtered) << (output_buf_size_after_take*8)));
+                    insert_into_output_buf*(OUTPUT_BUF_SIZE'(s_axis_tdata_filtered) << (7'(output_buf_size_after_take)*8)));
 
                 output_buf_size <= output_buf_size_after_take
                     + insert_into_output_buf*(s_axis_tkeep_bytes);
