@@ -124,7 +124,7 @@ module quic_encrypt #(
 
     // Break timing paths by adding register slice at output of the header extractor.
     wire [511:0] no_header_axis_slice_tuser_tmp;
-    assign no_header_axis_slice_tuser = ($bits(quic_summary_header))'(no_header_axis_slice_tuser_tmp);
+    assign no_header_axis_slice_tuser = ($bits(quic_early_header_parse))'(no_header_axis_slice_tuser_tmp);
 
     axis_register_slice_1 pre_mux_reg_slice (
         .aclk(axis_aclk),
