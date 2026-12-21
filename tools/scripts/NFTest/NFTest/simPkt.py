@@ -57,6 +57,8 @@ f = []
 # Global counters for synchronization
 numExpectedPktsPHY = [0, 0, 0, 0]; numExpectedPktsDMA = [0, 0, 0, 0]
 numSendPktsPHY = [0, 0, 0, 0]; numSendPktsDMA = [0, 0, 0, 0]
+numExpectedPktsSingle = 0
+numSentPktsSingle = 0
 
 # Packet counters
 SentPktsPHYcount = [0, 0, 0, 0]; SentPktsDMAcount = [0, 0, 0, 0]
@@ -100,6 +102,26 @@ def pktExpectPHY(atPort, pkt, mask = None):
 ############################
 def pktExpectDMA(atPort, pkt, mask = None):
     numExpectedPktsDMA[atPort-1] += 1
+
+############################
+# Function: pktExpectSingle
+# Arguments: pkt - the packet data, class scapy.Packet
+# Marks that a packet is expected on the simulator only single AXIS interface,
+# for the purpose of barriers.
+############################
+def pktExpectSingle(pkt):
+    global numExpectedPktsSingle
+    numExpectedPktsSingle += len(pkt) if isinstance(pkt, list) else 1
+   
+############################
+# Function: pktExpectSingle
+# Arguments: pkt - the packet data, class scapy.Packet
+# Marks that a packet has been sent on the simulator only single AXIS interface,
+# for the purpose of barriers.
+############################
+def pktSendSingle(pkt):
+    global numSentPktsSingle
+    numSentPktsSingle += len(pkt) if isinstance(pkt, list) else 1
    
 # Synchronization ########################################################
 
@@ -110,18 +132,25 @@ def pktExpectDMA(atPort, pkt, mask = None):
 ############################
 def resetBarrier():
     global numExpectedPktsPHY; global numExpectedPktsDMA; global numSendPktsDMA; global numSendPktsPHY
+    global numSentPktsSingle; global numExpectedPktsSingle
     numExpectedPktsPHY = [0, 0, 0, 0]
     numExpectedPktsDMA = [0, 0, 0, 0]
     numSendPktsPHY = [0, 0, 0, 0]
     numSendPktsDMA = [0, 0, 0, 0]
+    numSentPktsSingle = 0
+    numExpectedPktsSingle = 0
 
 ############################
 # Function: barrier
 # Parameters: num - number of packets that must arrive
+#             include_single - whether to include the simulation only single
+#             AXI stream interface. Most IPs using this interface do not make
+#             use of barriers, but those that do make use of this option.
 #   Modifies appropriate files for each port and ingress_dma to denote
 #   a barrier request
+#
 ############################
-def barrier():
+def barrier(include_single=False):
     for i in range(NUM_PORTS): # 0,1,2,3
         simLib.fPort(i + 1).write("# BARRIER\n")
         simLib.fPort(i + 1).write("B " + "%d\n"%CMD_BARRIER)   
@@ -135,6 +164,15 @@ def barrier():
         simLib.fDMA(i + 1).write("N " + "%d\n"%(numExpectedPktsDMA[i]))
         simLib.fDMA(i + 1).write("# SENT\n") 
         simLib.fDMA(i + 1).write("S " + "%d\n\n"%(numSendPktsDMA[i]))
+
+    if include_single:
+        simLib.fsinglestim().write("# BARRIER\n")
+        simLib.fsinglestim().write("B " + "%d\n"%CMD_BARRIER)   
+        simLib.fsinglestim().write("# EXPECTED\n") 
+        simLib.fsinglestim().write("N " + "%d\n"%(numExpectedPktsSingle))
+        simLib.fsinglestim().write("# SENT\n") 
+        simLib.fsinglestim().write("S " + "%d\n\n"%(numSentPktsSingle))
+
     simLib.fregstim().write("# BARRIER\n")
     simLib.fregstim().write("B " + "%d\n"%CMD_BARRIER_REG)
     for i in range(NUM_PORTS):

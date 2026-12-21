@@ -60,6 +60,11 @@ def reconcile_axi( log_pkts, exp_pkts ):
                 if UDP in logged.getlayer(2):
                     print(f"Checksum: {logged.getlayer(2)[UDP].chksum} vs {expected.getlayer(2)[UDP].chksum}")
 
+            if logged.tuser[0] != expected.tuser[0]:
+                print(f"TUSER DIFFERS: packet no {i}")
+                print(f"EXPECTED: {expected.tuser[0]:X}")
+                print(f"LOGGED__: {logged.tuser[0]:X}")
+
         print('\tFAIL (%d packets expected, %d packets received)' % (len(exp_pkts), len(log_pkts)))
         return True
 

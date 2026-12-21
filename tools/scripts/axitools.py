@@ -109,12 +109,13 @@ def axis_dump( packets, f, bus_width, period, tuser_width = 128 ):
                 raise TypeError( 'bad tuser data (not an array of ints)' )
         else:
             tuser = [0]
-        # Override length, sport, dport fields as appropriate
-        tuser[0] = (tuser[0] & tuser_mask(0xffffff0000) ) | len(packet)
-        if hasattr( packet, 'tuser_sport' ):
-            tuser[0] = (tuser[0] & tuser_mask(0xffff00ffff) ) | (packet.tuser_sport << 16)
-        if hasattr( packet, 'tuser_dport' ):
-            tuser[0] = (tuser[0] & tuser_mask(0xff00ffffff) ) | (packet.tuser_dport << 24)
+        # Override length, sport, dport fields, unless this behaviour is disabled.
+        if not (hasattr(packet, 'tuser_preserve') and packet.tuser_preserve):
+            tuser[0] = (tuser[0] & tuser_mask(0xffffff0000) ) | len(packet)
+            if hasattr( packet, 'tuser_sport' ):
+                tuser[0] = (tuser[0] & tuser_mask(0xffff00ffff) ) | (packet.tuser_sport << 16)
+            if hasattr( packet, 'tuser_dport' ):
+                tuser[0] = (tuser[0] & tuser_mask(0xff00ffffff) ) | (packet.tuser_dport << 24)
 
         # Turn into a list of bytes
         packet = [x for x in bytes(packet)]
@@ -176,6 +177,7 @@ def axis_load( f, period ):
     pkt_data = []
     tuser = []
     pkts = []
+    tuser_length_bits = 0
     for lno, line in enumerate(f):
         lno += 1
         try:
@@ -217,6 +219,9 @@ def axis_load( f, period ):
                     print('%s: data bus not a power of two in width' % f.name)
             # accumulate packet and TUSER data
             pkt_data += reversed( as_bytes( line[0].zfill( bus_width//4 ) ) )
+
+            # Each hexidecimal character is 4 bits
+            tuser_length_bits = max(tuser_length_bits, len(line[2].strip())*4)
             tuser.append( int( line[2], 16 ) )
             # handle end of packet
             if terminal == '.':
@@ -225,14 +230,20 @@ def axis_load( f, period ):
                     del pkt_data[valid_bytes-bus_width//8:]
                 #print(f"Length of packet: {len(pkt_data)}")
                 pkts.append(Ether(raw(pkt_data)))
+
                 pkts[-1].time        =  SoP_time
                 pkts[-1].tuser       =  tuser
-                pkts[-1].tuser_len   =  tuser[0] & 0xffff
-                pkts[-1].tuser_sport = (tuser[0] >> 16) & 0xff
-                pkts[-1].tuser_dport = (tuser[0] >> 24) & 0xff
+
+                # Extract the length, and source and destination ports, but
+                # only if this tuser is a standard length, i.e. 128 bits.
+                if tuser_length_bits == 128:
+                    pkts[-1].tuser_len   =  tuser[0] & 0xffff
+                    pkts[-1].tuser_sport = (tuser[0] >> 16) & 0xff
+                    pkts[-1].tuser_dport = (tuser[0] >> 24) & 0xff
+                    if len(pkts[-1]) != pkts[-1].tuser_len:
+                        print('*** warning: meta length (%d) disagrees with actual length (%d) -- %s, line: %d' % ( pkts[-1].tuser_len , len(pkts[-1]), f.name, lno))
                 pkt_data = []
                 tuser    = []
-                if len(pkts[-1]) != pkts[-1].tuser_len:
-                    print('*** warning: meta length (%d) disagrees with actual length (%d) -- %s, line: %d' % ( pkts[-1].tuser_len , len(pkts[-1]), f.name, lno))
+                
             time += period
     return pkts

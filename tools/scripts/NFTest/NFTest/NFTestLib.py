@@ -67,14 +67,18 @@ CPCI_Interrupt_Mask = 0x40
 #                               all 4 ports are automatically initialized for simulation
 #                    hw_config - list of valid hardware configurations for hardware tests
 #                                configurations are formatted ('path/to/conn/file', ['looped', 'ifaces'])
+#                    barriers_on_single - whether to apply barriers to the single AXI stream interface,
+#                                which is used in simulation only. Many IPs do not need these barriers
+#                                and so they are omitted by default.
 # Description: parses the configurations to find a valid configuration
 #              populates iface_map and connections dictionaries
 ############################
-def nftest_init(sim_loop = [], hw_config=None):
+def nftest_init(sim_loop = [], hw_config=None, barriers_on_single=False):
     global sim
     global ifaceArray
     global connections
-    global sent_phy, sent_dma, expected_phy, expected_dma
+    global sent_phy, sent_dma, expected_phy, expected_dma, single_barrier
+    single_barrier = barriers_on_single
     
     # handle simulation separately
     if not isHW():
@@ -347,6 +351,7 @@ def nftest_expect_dma(ifaceName, pkt, mask = None):
 ############################
 def nftest_send_single(pkt):
     axitools.axis_dump( pkt, simLib.fsinglestim(), 512, 1e-9 )
+    simPkt.pktSendSingle(pkt)
 
 ############################
 # Function: nftest_expect_single
@@ -355,6 +360,7 @@ def nftest_send_single(pkt):
 ############################
 def nftest_expect_single(pkt):
     axitools.axis_dump( pkt, simLib.fsingleexpect(), 512, 1e-9 )
+    simPkt.pktExpectSingle(pkt)
 
 ############################
 # Function: nftest_barrier
@@ -363,7 +369,8 @@ def nftest_expect_single(pkt):
 ############################
 def nftest_barrier():
     if sim:
-        simPkt.barrier()
+        global single_barrier
+        simPkt.barrier(single_barrier)
     else:
         hwPktLib.barrier()
 

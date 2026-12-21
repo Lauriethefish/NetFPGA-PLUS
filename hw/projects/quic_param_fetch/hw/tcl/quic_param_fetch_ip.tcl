@@ -32,48 +32,44 @@
 # Vivado Launch Script
 #### Change design settings here #######
 set device          $::env(DEVICE)
-set design quic_encrypt
+set top quic_encrypt
 set proj_dir ./synth
-set top top_sim
-set sim_top top_tb
-set board  $::env(BOARD)
-set board_name  $::env(BOARD_NAME)
 set proj_dir ./project
+set public_repo_dir $::env(NFPLUS_FOLDER)/hw/lib/
 set repo_dir ./ip_repo
-set project_constraints ./constraints/${board_name}_switch.xdc
+
+set device          $::env(DEVICE)
+set ip_name 		{quic_encrypt}
+set lib_name 		{NetFPGA}
+set vendor_name 	{NetFPGA}
+set ip_display_name 	{quic_encrypt}
+set ip_description 	{QUIC encryption pipeline scaffold (pass-through)}
+set vendor_display_name {NetFPGA}
+set vendor_company_url 	{http://www.netfpga.org}
+set ip_version 		{1.0}
 
 set test_name [lindex $argv 0]
 #####################################
 # Project Settings
 #####################################
-create_project -name ${design} -force -dir "./${proj_dir}" -part ${device}
-# Enable FIFO and reset-synchronizer simulation models.
+create_project -name ${ip_name} -force -dir "./${proj_dir}" -part ${device}
+# Enable FIFO and reset-synchronizer macros for synthesis and IP packaging.
 set_property XPM_LIBRARIES {XPM_FIFO XPM_CDC} [current_project]
-set_property board_part ${board} [current_project]
 set_property source_mgmt_mode DisplayOnly [current_project]
 set_property top ${top} [current_fileset]
-puts "Creating QUIC encryption IP (sim)"
+puts "Creating QUIC encryption setting IP"
 #####################################
 # set IP paths
 #####################################
 create_fileset -constrset -quiet constraints
-set_property ip_repo_paths $::env(NFPLUS_FOLDER)/hw/lib  [current_fileset]
-update_ip_catalog -verbose
+set ip_repos_list [list $public_repo_dir]
+set_property ip_repo_paths ${ip_repos_list} [current_fileset]
 #####################################
 # Design Parameters on NF_DATAPATH
 #####################################
 set datapath_width_bit    512
 set datapath_width_byte   [expr {${datapath_width_bit}/8}]
-
-create_ip -name axis_sim_stim -vendor NetFPGA -library NetFPGA -module_name axis_sim_stim_ip0
-set_property -dict [list CONFIG.input_file $::env(NF_DESIGN_DIR)/test/single_stim.axi] [get_ips axis_sim_stim_ip0]
-generate_target all [get_ips axis_sim_stim_ip0]
-
-create_ip -name axis_sim_record -vendor NetFPGA -library NetFPGA -module_name axis_sim_record_ip0
-set_property -dict [list CONFIG.OUTPUT_FILE $::env(NF_DESIGN_DIR)/test/single_log.axi] [get_ips axis_sim_record_ip0]
-set_property CONFIG.C_S_AXIS_TUSER_WIDTH 512 [get_ips axis_sim_record_ip0]
-reset_target all [get_ips axis_sim_record_ip0]
-generate_target all [get_ips axis_sim_record_ip0]
+update_ip_catalog
 
 create_ip -name axis_register_slice -vendor xilinx.com -library ip -version 1.1 -module_name axis_register_slice_1
 
@@ -91,14 +87,11 @@ set_property CONFIG.REG_CONFIG 8 [get_ips axis_register_slice_2]
 set_property CONFIG.TDATA_NUM_BYTES ${datapath_width_byte} [get_ips axis_register_slice_2]
 set_property CONFIG.TUSER_WIDTH 128 [get_ips axis_register_slice_2]
 
-
 # Clock converters used by the quic_encrypt wrapper.
 foreach {clock_converter_name clock_converter_ratio} {
     axis_clock_converter_high_to_low 2:1
     axis_clock_converter_low_to_high 1:2
 } {
-    # Currently hardcoding TUSER width to ensure it is wide enough for the header information.
-    # In the future, may wish to somehow automatically determine the header width here.
     create_ip -name axis_clock_converter -vendor xilinx.com -library ip -version 1.1 -module_name ${clock_converter_name}
     set_property -dict [list \
         CONFIG.HAS_TKEEP {1} \
@@ -133,16 +126,21 @@ read_vhdl [list \
     ${aes_gcm_src}/aes_gcm.vhd \
     ${aes_gcm_src}/gen_rtl/top_aes_gcm.vhd]
 
+# Reference the existing package so standalone builds have the dependency too.
 read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/inter_structs.sv"
+read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/quic_conn_structs.sv"
 read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/quic_1rtt_header_gen.sv"
-read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/header_reconstructor.sv"
-read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/header_extractor.sv"
 read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/take_start_buf.sv"
 read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/add_start_buf.sv"
+read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/header_reconstructor.sv"
+read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/header_extractor.sv"
 # Discover local production RTL relative to this script. Shared dependencies
 # remain explicit; simulation wrappers live separately under hw/sim.
 set hw_dir [file normalize [file join [file dirname [info script]] ..]]
-foreach rtl_dir [list [file join $hw_dir hdl] [file join $hw_dir sim]] {
+set top_module_file "$hw_dir/hdl/quic_encrypt.sv"
+set top_module_name quic_encrypt
+
+foreach rtl_dir [list [file join $hw_dir hdl]] {
     foreach rtl_file [lsort [glob -nocomplain -types f -directory $rtl_dir *.sv *.v *.vhd *.vhdl]] {
         switch -- [file extension $rtl_file] {
             .sv { read_verilog -sv $rtl_file }
@@ -155,49 +153,35 @@ foreach rtl_dir [list [file join $hw_dir hdl] [file join $hw_dir sim]] {
 update_compile_order -fileset sources_1
 update_compile_order -fileset sim_1
 
-set_property top ${sim_top} [get_filesets sim_1]
-set_property include_dirs ${proj_dir} [get_filesets sim_1]
-set_property simulator_language Mixed [current_project]
-set_property verilog_define { {SIMULATION=1} } [get_filesets sim_1]
-set_property -name xsim.more_options -value {-testplusarg TESTNAME=basic_test} -objects [get_filesets sim_1]
-set_property runtime {} [get_filesets sim_1]
-set_property target_simulator xsim [current_project]
-set_property compxlib.compiled_library_dir {} [current_project]
-set_property top_lib xil_defaultlib [get_filesets sim_1]
-update_compile_order -fileset sim_1
+# The sources span several directories; do not rely on root inference or copy
+# shared RTL into this package. Keep component.xml in this project's hw folder.
+ipx::package_project -root_dir [file normalize .] -set_current true
+set_property xpm_libraries {XPM_FIFO XPM_CDC} [ipx::current_core]
 
-unset -nocomplain env(PYTHONPATH)
-unset -nocomplain env(PYTHONHOME)
-set env(PYTHONPATH) ".:$::env(NFPLUS_FOLDER)/tools/scripts/:$::env(NFPLUS_FOLDER)/tools/scripts/NFTest"
-# run.py is a child process: return elaboration settings through a file rather
-# than attempting to change the parent Vivado process's environment.
-set sim_parameters_file [file normalize "$::env(NF_DESIGN_DIR)/test/sim_parameters.sim"]
-set env(NFTEST_SIM_PARAMETERS) $sim_parameters_file
-# Never inherit an override from a previous test that used this working tree.
-file delete -force $sim_parameters_file
-set saved_dir [pwd]
-cd $::env(NF_DESIGN_DIR)/test
-set output [exec $::env(PYTHON_BNRY) $::env(NF_DESIGN_DIR)/test/${test_name}/run.py]
-cd $saved_dir
-puts $output
+set_property name 			${ip_name} [ipx::current_core]
+set_property library 			${lib_name} [ipx::current_core]
+set_property vendor_display_name 	${vendor_display_name} [ipx::current_core]
+set_property company_url 		${vendor_company_url} [ipx::current_core]
+set_property vendor 			${vendor_name} [ipx::current_core]
+set_property supported_families {{virtexuplus} {Production} {virtexuplushbm} {Production}} [ipx::current_core]
+set_property taxonomy 			{{/NetFPGA/Generic}} [ipx::current_core]
+set_property version 			${ip_version} [ipx::current_core]
+set_property display_name 		${ip_display_name} [ipx::current_core]
+set_property description 		${ip_description} [ipx::current_core]
 
-# Parameters are configured by nftest_set_sim_parameters() in run.py. Treat
-# each line as data, not Tcl code, and apply overrides before elaboration.
-set sim_parameters [list]
-if {[file exists $sim_parameters_file]} {
-    set parameter_file [open $sim_parameters_file r]
-    set parameter_text [read $parameter_file]
-    close $parameter_file
-    foreach line [split $parameter_text "\n"] {
-        if {$line eq ""} { continue }
-        if {![regexp {^[A-Za-z_][A-Za-z0-9_$]*=-?[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?$} $line]} {
-            error "Invalid simulation parameter override: $line"
-        }
-        lappend sim_parameters $line
-    }
-}
-set_property generic $sim_parameters [get_filesets sim_1]
-puts "Simulation parameter overrides: $sim_parameters"
+# Auto Generate Parameters
+ipx::remove_all_hdl_parameter [ipx::current_core]
+ipx::add_model_parameters_from_hdl [ipx::current_core] -top_level_hdl_file $top_module_file -top_module_name $top_module_name
+ipx::infer_user_parameters [ipx::current_core]
 
-launch_simulation -simset sim_1 -mode behavioral
-run 1000us
+# Write IP Core xml to File system
+ipx::check_integrity [ipx::current_core]
+write_peripheral [ipx::current_core]
+
+# Generate GUI Configuration Files
+ipx::create_xgui_files [ipx::current_core]
+ipx::update_checksums [ipx::current_core]
+ipx::save_core [ipx::current_core]
+
+close_project
+exit
