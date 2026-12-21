@@ -180,7 +180,7 @@ module quic_encrypt #(
         .m_axis_tuser (m_axis_tuser)
     );
 
-    wire quic_full_header_parse no_header_axis_tuser_full = '{
+    wire quic_full_header_parse no_header_axis_slice_tuser_full = '{
         early_parse: no_header_axis_slice_tuser,
         crypto_params: '{
             key: 4,
@@ -197,12 +197,12 @@ module quic_encrypt #(
      ) quic_encrypt_mux (
         .axis_aclk    (axis_aclk),
         .axis_resetn  (axis_resetn),
-        .s_axis_tdata (no_header_axis_tdata),
-        .s_axis_tkeep (no_header_axis_tkeep),
-        .s_axis_tuser (no_header_axis_tuser_full),
-        .s_axis_tvalid(no_header_axis_tvalid),
-        .s_axis_tready(no_header_axis_tready),
-        .s_axis_tlast (no_header_axis_tlast),
+        .s_axis_tdata (no_header_axis_slice_tdata),
+        .s_axis_tkeep (no_header_axis_slice_tkeep),
+        .s_axis_tuser (no_header_axis_slice_tuser_full),
+        .s_axis_tvalid(no_header_axis_slice_tvalid),
+        .s_axis_tready(no_header_axis_slice_tready),
+        .s_axis_tlast (no_header_axis_slice_tlast),
         .m_axis_tdata (prot_axis_tdata),
         .m_axis_tkeep (prot_axis_tkeep),
         .m_axis_tuser (prot_axis_tuser),

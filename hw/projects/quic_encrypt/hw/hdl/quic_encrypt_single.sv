@@ -145,7 +145,7 @@ module quic_encrypt_single #(
         end
     end
 
-    wire [800-1:0] post_h2l_tuser;
+    wire [1024-1:0] post_h2l_tuser;
     assign aead_tuser = ($bits(quic_full_header_parse))'(post_h2l_tuser);
 
     axis_clock_converter_high_to_low high_to_low(
@@ -154,7 +154,7 @@ module quic_encrypt_single #(
         .s_axis_tdata  (in_buf_tdata),
         .s_axis_tready (in_buf_tready),
         .s_axis_tkeep  (in_buf_tkeep),
-        .s_axis_tuser  (512'(in_buf_tuser)),
+        .s_axis_tuser  (1024'(in_buf_tuser)),
         .s_axis_tvalid (in_buf_tvalid),
         .s_axis_tlast  (in_buf_tlast),
 
@@ -200,7 +200,7 @@ module quic_encrypt_single #(
         .s_axis_tdata   (post_aead_tdata),
         .s_axis_tready  (),
         .s_axis_tkeep   (post_aead_tkeep),
-        .s_axis_tuser   ({post_aead_tuser_tag_valid, post_aead_tuser}),
+        .s_axis_tuser   ({(512-$bits(quic_early_header_parse)-1)'('0), post_aead_tuser_tag_valid, post_aead_tuser}),
         .s_axis_tvalid  (post_aead_tvalid),
         .s_axis_tlast   (post_aead_tlast),
 
@@ -278,7 +278,7 @@ module quic_encrypt_single #(
     end
 
     wire [C_AXIS_DATA_WIDTH/8-1:0] output_fifo_tkeep;
-    wire quic_full_header_parse       output_fifo_tuser;
+    wire quic_early_header_parse       output_fifo_tuser;
     assign m_axis_tuser = output_fifo_tuser;
     assign m_axis_tuser_voiding = voiding_current_packet;
     assign m_axis_tkeep = voiding_current_packet ? '0 : output_fifo_tkeep;

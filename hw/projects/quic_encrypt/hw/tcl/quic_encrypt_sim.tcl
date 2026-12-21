@@ -90,11 +90,10 @@ set_property CONFIG.REG_CONFIG 8 [get_ips axis_register_slice_2]
 set_property CONFIG.TDATA_NUM_BYTES ${datapath_width_byte} [get_ips axis_register_slice_2]
 set_property CONFIG.TUSER_WIDTH 128 [get_ips axis_register_slice_2]
 
-
 # Clock converters used by the quic_encrypt wrapper.
-foreach {clock_converter_name clock_converter_ratio} {
-    axis_clock_converter_high_to_low 2:1
-    axis_clock_converter_low_to_high 1:2
+foreach {clock_converter_name clock_converter_ratio clock_converter_tuser_width} {
+    axis_clock_converter_high_to_low 2:1 1024
+    axis_clock_converter_low_to_high 1:2 512
 } {
     # Currently hardcoding TUSER width to ensure it is wide enough for the header information.
     # In the future, may wish to somehow automatically determine the header width here.
@@ -104,7 +103,7 @@ foreach {clock_converter_name clock_converter_ratio} {
         CONFIG.HAS_TLAST {1} \
         CONFIG.IS_ACLK_ASYNC {1} \
         CONFIG.TDATA_NUM_BYTES ${datapath_width_byte} \
-        CONFIG.TUSER_WIDTH {512} \
+        CONFIG.TUSER_WIDTH ${clock_converter_tuser_width} \
         CONFIG.ACLK_RATIO ${clock_converter_ratio} \
     ] [get_ips ${clock_converter_name}]
     generate_target all [get_ips ${clock_converter_name}]
