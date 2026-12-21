@@ -1,7 +1,7 @@
 // QUIC segmentation scaffold. Currently forwards each AXI-stream beat unchanged.
 `timescale 1ns / 1ps
 
-import inter_structs::*;
+import quic_conn_structs::*;
 import stream_frame_structs::*;
 
 module quic_segment #(
@@ -28,14 +28,14 @@ module quic_segment #(
 
     wire [C_AXIS_DATA_WIDTH-1:0]   no_header_axis_tdata;
     wire [C_AXIS_DATA_WIDTH/8-1:0] no_header_axis_tkeep;
-    wire quic_summary_header       no_header_axis_tuser;
+    wire quic_early_header_parse   no_header_axis_tuser;
     wire                           no_header_axis_tvalid;
     wire                           no_header_axis_tready;
     wire                           no_header_axis_tlast;
 
     wire [C_AXIS_DATA_WIDTH-1:0]   pre_segment_axis_tdata;
     wire [C_AXIS_DATA_WIDTH/8-1:0] pre_segment_axis_tkeep;
-    wire quic_summary_header       pre_segment_axis_tuser;
+    wire quic_early_header_parse   pre_segment_axis_tuser;
     wire stream_frame_header_info  pre_segment_axis_stream_header;
     wire                           pre_segment_axis_tvalid;
     wire                           pre_segment_axis_tready;
@@ -43,7 +43,7 @@ module quic_segment #(
 
     wire [C_AXIS_DATA_WIDTH-1:0]   post_segment_axis_tdata;
     wire [C_AXIS_DATA_WIDTH/8-1:0] post_segment_axis_tkeep;
-    wire quic_summary_header       post_segment_axis_tuser;
+    wire quic_early_header_parse   post_segment_axis_tuser;
     wire stream_frame_header_info  post_segment_axis_stream_header;
     wire                           post_segment_axis_tvalid;
     wire                           post_segment_axis_tready;
@@ -51,7 +51,7 @@ module quic_segment #(
 
     wire [C_AXIS_DATA_WIDTH-1:0]   stream_header_axis_tdata;
     wire [C_AXIS_DATA_WIDTH/8-1:0] stream_header_axis_tkeep;
-    wire quic_summary_header       stream_header_axis_tuser;
+    wire quic_early_header_parse   stream_header_axis_tuser;
     wire                           stream_header_axis_tvalid;
     wire                           stream_header_axis_tready;
     wire                           stream_header_axis_tlast;

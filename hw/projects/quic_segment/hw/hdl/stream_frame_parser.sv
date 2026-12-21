@@ -1,5 +1,6 @@
 import inter_structs::*;
 import stream_frame_structs::*;
+import quic_conn_structs::*;
 
 // Passed as input the payload of a QUIC packet, this module extracts the
 // stream frame at the start of the packet, if there is one, realigns the
@@ -14,21 +15,21 @@ module stream_frame_parser #(
 
     input [C_AXIS_DATA_WIDTH-1:0] s_axis_tdata,
     input [C_AXIS_DATA_WIDTH/8-1:0] s_axis_tkeep,
-    input quic_summary_header s_axis_tuser,
+    input quic_early_header_parse s_axis_tuser,
     input s_axis_tvalid,
     output s_axis_tready,
     input s_axis_tlast,
 
     output [C_AXIS_DATA_WIDTH-1:0] m_axis_tdata,
     output [C_AXIS_DATA_WIDTH/8-1:0] m_axis_tkeep,
-    output quic_summary_header m_axis_tuser,
+    output quic_early_header_parse m_axis_tuser,
     output stream_frame_header_info m_axis_stream_header,
     output m_axis_tvalid,
     input m_axis_tready,
     output m_axis_tlast
 );
     wire is_new_packet;
-    quic_summary_header summary_header;
+    quic_early_header_parse summary_header;
     assign m_axis_tuser = summary_header;
 
     // 3 variable-length integers, plus the frame type. See RFC9000 19.8.

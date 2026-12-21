@@ -1,5 +1,6 @@
 import inter_structs::*;
 import stream_frame_structs::stream_frame_header_info;
+import quic_conn_structs::*;
 
 module stream_frame_reconstructor #(
     parameter unsigned C_AXIS_DATA_WIDTH = 512,
@@ -10,7 +11,7 @@ module stream_frame_reconstructor #(
 
     input [C_AXIS_DATA_WIDTH-1:0] s_axis_tdata,
     input [C_AXIS_DATA_WIDTH/8-1:0] s_axis_tkeep,
-    input quic_summary_header s_axis_tuser,
+    input quic_early_header_parse s_axis_tuser,
     input stream_frame_header_info s_axis_stream_header,
     input s_axis_tvalid,
     output s_axis_tready,
@@ -18,14 +19,14 @@ module stream_frame_reconstructor #(
 
     output [C_AXIS_DATA_WIDTH-1:0] m_axis_tdata,
     output [C_AXIS_DATA_WIDTH/8-1:0] m_axis_tkeep,
-    output quic_summary_header m_axis_tuser,
+    output quic_early_header_parse m_axis_tuser,
     output m_axis_tvalid,
     input m_axis_tready,
     output m_axis_tlast
 );
     wire is_transfer_with_header;
 
-    quic_summary_header summary_header;
+    quic_early_header_parse summary_header;
     assign m_axis_tuser = is_transfer_with_header ? s_axis_tuser : summary_header;
 
     // TODO: Find a way to share this with the parser. Can we export

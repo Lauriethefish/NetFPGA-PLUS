@@ -1,3 +1,4 @@
+import quic_conn_structs::*;
 import inter_structs::*;
 import stream_frame_structs::stream_frame_header_info;
 
@@ -10,7 +11,7 @@ module payload_splitter #(
 
     input [C_AXIS_DATA_WIDTH-1:0] s_axis_tdata,
     input [C_AXIS_DATA_WIDTH/8-1:0] s_axis_tkeep,
-    input quic_summary_header s_axis_tuser,
+    input quic_early_header_parse s_axis_tuser,
     input stream_frame_header_info s_axis_stream_header,
     input s_axis_tvalid,
     output s_axis_tready,
@@ -18,7 +19,7 @@ module payload_splitter #(
 
     output [C_AXIS_DATA_WIDTH-1:0] m_axis_tdata,
     output [C_AXIS_DATA_WIDTH/8-1:0] m_axis_tkeep,
-    output quic_summary_header m_axis_tuser,
+    output quic_early_header_parse m_axis_tuser,
     output stream_frame_header_info m_axis_stream_header,
     output m_axis_tvalid,
     input m_axis_tready,
@@ -36,13 +37,13 @@ module payload_splitter #(
     reg is_new_input_packet;
 
     stream_frame_header_info stream_header_reg;
-    quic_summary_header quic_header_reg;
+    quic_early_header_parse quic_header_reg;
     reg [15:0] payload_bytes_left_to_send;
     reg [15:0] payload_bytes_sent;
     reg [31:0] segment_no;
 
     wire stream_frame_header_info stream_header = ready_for_input_packet ? s_axis_stream_header : stream_header_reg;
-    wire quic_summary_header quic_header = ready_for_input_packet ? s_axis_tuser : quic_header_reg;
+    wire quic_early_header_parse quic_header = ready_for_input_packet ? s_axis_tuser : quic_header_reg;
 
     localparam unsigned BUFFER_SIZE = C_AXIS_DATA_WIDTH*2;
     localparam unsigned MTU = 1500;
@@ -64,7 +65,7 @@ module payload_splitter #(
         + stream_offset_length
         + 1;
 
-    wire [31:0] segment_packet_no = quic_header.quic_packet_number + segment_no;
+    wire [31:0] segment_packet_no = quic_header.quic_trunc_packet_number + segment_no;
     wire [2:0] segment_packet_number_len = segment_packet_no <= 8'hff
         ? 1 : segment_packet_no <= 16'hffff
         ? 2 : segment_packet_no <= 24'hffffff
@@ -94,22 +95,14 @@ module payload_splitter #(
         stream_id_size: '0
     };
 
-    wire quic_summary_header segment_quic_header = '{
-        src_mac: quic_header.src_mac,
-        dst_mac: quic_header.dst_mac,
-        src_addr: quic_header.src_addr,
-        dst_addr: quic_header.dst_addr,
-        src_port: quic_header.src_port,
-        dst_port: quic_header.dst_port,
-        dscp: quic_header.dscp,
-        ecn: quic_header.ecn,
-        ttl: quic_header.ttl,
+    wire quic_early_header_parse segment_quic_header = '{
+        udpip: quic_header.udpip,
         payload_length: segment_payload_bytes + segment_stream_header_length,
-        identification: quic_header.identification,
         order_id: quic_header.order_id,
-        quic_packet_number: segment_packet_no,
         quic_dcid: quic_header.quic_dcid,
-        quic_dcid_length: quic_header.quic_dcid_length
+        quic_dcid_length: quic_header.quic_dcid_length,
+        quic_trunc_packet_number: segment_packet_no,
+        quic_trunc_packet_number_length: 2'(segment_packet_number_len-1)
     };
     assign m_axis_tuser = segment_quic_header;
     assign m_axis_stream_header = segment_stream_header;
