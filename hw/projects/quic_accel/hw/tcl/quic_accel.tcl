@@ -125,11 +125,11 @@ set_property generate_synth_checkpoint false [get_files udp_checksum_setter_ip.x
 reset_target all [get_ips udp_checksum_setter_ip]
 generate_target all [get_ips udp_checksum_setter_ip]
 
-# QUIC encryption
-create_ip -name quic_encrypt -vendor NetFPGA -library NetFPGA -module_name quic_encrypt_ip
-set_property generate_synth_checkpoint false [get_files quic_encrypt_ip.xci]
-reset_target all [get_ips quic_encrypt_ip]
-generate_target all [get_ips quic_encrypt_ip]
+# QUIC segmentation
+create_ip -name quic_segment -vendor NetFPGA -library NetFPGA -module_name quic_segment_ip
+set_property generate_synth_checkpoint false [get_files quic_segment_ip.xci]
+reset_target all [get_ips quic_segment_ip]
+generate_target all [get_ips quic_segment_ip]
 
 create_ip -name xilinx_shell -vendor xilinx -library xilinx -module_name xilinx_shell_ip
 set_property CONFIG.MAX_PKT_LEN 1518 [get_ips xilinx_shell_ip]

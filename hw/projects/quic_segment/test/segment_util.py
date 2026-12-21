@@ -24,7 +24,8 @@ def segment_payload_to_mtu(
         offset,
         payload,
         type,
-        to_expect
+        to_expect,
+        set_checksum=False
 ):
     hasOffset = type & 0x4
     isLastInStream = type & 0x1
@@ -58,15 +59,17 @@ def segment_payload_to_mtu(
         #print(f"Segment, packet no.: {current_packet_no:16x}, offset: {current_offset:16x}, type: {segmentType}, payload bytes sent: {payload_bytes_sent}")
         headers = headers/QUIC_STREAM(StreamID=streamID, Offset=current_offset, Type=segmentType)
         pkt = headers/Raw(payload[payload_bytes_sent:(payload_bytes_sent+limited_payload)])
-        pkt[UDP].chksum = 0
-        pkt[IP].chksum = 0
+        if not set_checksum:
+            pkt[UDP].chksum = 0
+            pkt[IP].chksum = 0
         pkt.time = ((1*(1e-8)) + (1e-6))
         to_expect.append(pkt)
 
         payload_bytes_sent += limited_payload
         current_packet_no += 1
 
-def generate_packet_to_segment(packet_number, streamid, offset, length, type, pkts_sent, pkts_expected):
+def generate_packet_to_segment(packet_number, streamid, offset, length, type, pkts_sent, pkts_expected,
+                               set_checksum=False):
     udp_headers = Ether(src=SA, dst=DA)/IP(src=SRC_IP, dst=DST_IP, ttl=TTL, id=1)/UDP(sport=8080, dport=4040)
     pkt = udp_headers.copy()
     dstConnID = "ABCDEFGH"
@@ -82,4 +85,4 @@ def generate_packet_to_segment(packet_number, streamid, offset, length, type, pk
 
     pkts_sent.append(pkt)
 
-    segment_payload_to_mtu(udp_headers, dstConnID, packet_number, streamid, offset, payload, type, pkts_expected)
+    segment_payload_to_mtu(udp_headers, dstConnID, packet_number, streamid, offset, payload, type, pkts_expected, set_checksum)
