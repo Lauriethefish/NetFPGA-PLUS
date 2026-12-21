@@ -1,4 +1,4 @@
-import inter_structs::*;
+import quic_conn_structs::*;
 
 module quic_encrypt #(
     parameter C_AXIS_DATA_WIDTH = 512,
@@ -26,14 +26,14 @@ module quic_encrypt #(
 
     wire [C_AXIS_DATA_WIDTH-1:0]   no_header_axis_tdata;
     wire [C_AXIS_DATA_WIDTH/8-1:0] no_header_axis_tkeep;
-    wire quic_summary_header       no_header_axis_tuser;
+    wire quic_early_header_parse   no_header_axis_tuser;
     wire                           no_header_axis_tvalid;
     wire                           no_header_axis_tready;
     wire                           no_header_axis_tlast;
 
     wire [C_AXIS_DATA_WIDTH-1:0]   no_header_axis_slice_tdata;
     wire [C_AXIS_DATA_WIDTH/8-1:0] no_header_axis_slice_tkeep;
-    wire quic_summary_header       no_header_axis_slice_tuser;
+    wire quic_early_header_parse   no_header_axis_slice_tuser;
     wire                           no_header_axis_slice_tvalid;
     wire                           no_header_axis_slice_tready;
     wire                           no_header_axis_slice_tlast;
@@ -41,14 +41,14 @@ module quic_encrypt #(
 
     wire [C_AXIS_DATA_WIDTH-1:0]   prot_axis_tdata;
     wire [C_AXIS_DATA_WIDTH/8-1:0] prot_axis_tkeep;
-    wire quic_summary_header       prot_axis_tuser;
+    wire quic_early_header_parse   prot_axis_tuser;
     wire                           prot_axis_tvalid;
     wire                           prot_axis_tready;
     wire                           prot_axis_tlast;
 
     wire [C_AXIS_DATA_WIDTH-1:0]   prot_axis_buf_tdata;
     wire [C_AXIS_DATA_WIDTH/8-1:0] prot_axis_buf_tkeep;
-    wire quic_summary_header       prot_axis_buf_tuser;
+    wire quic_early_header_parse   prot_axis_buf_tuser;
     wire                           prot_axis_buf_tvalid;
     wire                           prot_axis_buf_tready;
     wire                           prot_axis_buf_tlast;
@@ -180,26 +180,35 @@ module quic_encrypt #(
         .m_axis_tuser (m_axis_tuser)
     );
 
+    wire quic_full_header_parse no_header_axis_tuser_full = '{
+        early_parse: no_header_axis_slice_tuser,
+        crypto_params: '{
+            key: 4,
+            packet_protection_iv: no_header_axis_slice_tuser.quic_trunc_packet_number
+                ^ 96'd5,
+            header_protection: '0 // currently unused
+        }
+    };
+
     quic_encrypt_mux #(
         .C_AXIS_DATA_WIDTH (C_AXIS_DATA_WIDTH),
-        .C_AXIS_TUSER_WIDTH(C_AXIS_TUSER_WIDTH),
         .NUM_MODULES       (NUM_MODULES),
         .DECRYPT           (DECRYPT)
      ) quic_encrypt_mux (
         .axis_aclk    (axis_aclk),
         .axis_resetn  (axis_resetn),
-        .s_axis_tdata (no_header_axis_slice_tdata),
-        .s_axis_tkeep (no_header_axis_slice_tkeep),
-        .s_axis_tuser (no_header_axis_slice_tuser),
-        .s_axis_tvalid(no_header_axis_slice_tvalid),
-        .s_axis_tready(no_header_axis_slice_tready),
-        .s_axis_tlast (no_header_axis_slice_tlast),
+        .s_axis_tdata (no_header_axis_tdata),
+        .s_axis_tkeep (no_header_axis_tkeep),
+        .s_axis_tuser (no_header_axis_tuser_full),
+        .s_axis_tvalid(no_header_axis_tvalid),
+        .s_axis_tready(no_header_axis_tready),
+        .s_axis_tlast (no_header_axis_tlast),
         .m_axis_tdata (prot_axis_tdata),
         .m_axis_tkeep (prot_axis_tkeep),
         .m_axis_tuser (prot_axis_tuser),
         .m_axis_tvalid(prot_axis_tvalid),
         .m_axis_tready(prot_axis_tready),
         .m_axis_tlast (prot_axis_tlast)
-    );
+     );
 
 endmodule

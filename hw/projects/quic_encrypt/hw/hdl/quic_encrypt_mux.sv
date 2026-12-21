@@ -1,12 +1,11 @@
 
 `timescale 1ns / 1ps
 
-import inter_structs::*;
+import quic_conn_structs::*;
 
 // Module that multiplexes between several quic_encrypt instances.
 module quic_encrypt_mux #(
     parameter C_AXIS_DATA_WIDTH = 512,
-    parameter C_AXIS_TUSER_WIDTH = 128,
     parameter NUM_MODULES=2,
     parameter DECRYPT=1
 ) (
@@ -15,14 +14,14 @@ module quic_encrypt_mux #(
 
     input [C_AXIS_DATA_WIDTH-1:0] s_axis_tdata,
     input [C_AXIS_DATA_WIDTH/8-1:0] s_axis_tkeep,
-    input quic_summary_header s_axis_tuser,
+    input quic_full_header_parse s_axis_tuser,
     input s_axis_tvalid,
     output s_axis_tready,
     input s_axis_tlast,
 
     output [C_AXIS_DATA_WIDTH-1:0] m_axis_tdata,
     output [C_AXIS_DATA_WIDTH/8-1:0] m_axis_tkeep,
-    output quic_summary_header m_axis_tuser,
+    output quic_early_header_parse m_axis_tuser,
     output m_axis_tvalid,
     input m_axis_tready,
     output m_axis_tlast
@@ -32,29 +31,24 @@ module quic_encrypt_mux #(
     reg [7:0] input_packet_number;
     reg [7:0] output_packet_number;
 
-    wire quic_summary_header s_axis_tuser_numbered = '{
-        src_mac: s_axis_tuser.src_mac,
-        dst_mac: s_axis_tuser.dst_mac,
-        src_addr: s_axis_tuser.src_addr,
-        dst_addr: s_axis_tuser.dst_addr,
-        src_port: s_axis_tuser.src_port,
-        dst_port: s_axis_tuser.dst_port,
-        dscp: s_axis_tuser.dscp,
-        ecn: s_axis_tuser.ecn,
-        ttl: s_axis_tuser.ttl,
-        payload_length: s_axis_tuser.payload_length,
-        identification: s_axis_tuser.identification,
-        order_id: input_packet_number,
-        quic_packet_number: s_axis_tuser.quic_packet_number,
-        quic_dcid: s_axis_tuser.quic_dcid,
-        quic_dcid_length: s_axis_tuser.quic_dcid_length
+    wire quic_full_header_parse s_axis_tuser_numbered = '{
+        early_parse: '{
+            payload_length: s_axis_tuser.early_parse.payload_length,
+            udpip: s_axis_tuser.early_parse.udpip,
+            quic_trunc_packet_number: s_axis_tuser.early_parse.quic_trunc_packet_number,
+            quic_trunc_packet_number_length: s_axis_tuser.early_parse.quic_trunc_packet_number_length,
+            quic_dcid: s_axis_tuser.early_parse.quic_dcid,
+            quic_dcid_length: s_axis_tuser.early_parse.quic_dcid_length,
+            order_id: input_packet_number
+        },
+        crypto_params: s_axis_tuser.crypto_params
     };
 
     wire [NUM_MODULES-1:0]                           encry_axis_s_tready;
     assign s_axis_tready = input_module == 8'hff ? 0 : encry_axis_s_tready[input_module];
 
     wire [NUM_MODULES-1:0][C_AXIS_DATA_WIDTH-1:0]    encry_axis_m_tdata;
-    wire quic_summary_header [NUM_MODULES-1:0]   encry_axis_m_tuser;
+    wire quic_early_header_parse [NUM_MODULES-1:0]   encry_axis_m_tuser;
     wire [NUM_MODULES-1:0]                          encry_axis_m_tuser_voiding;
     wire [NUM_MODULES-1:0][C_AXIS_DATA_WIDTH/8-1:0] encry_axis_m_tkeep;
     wire [NUM_MODULES-1:0]                           encry_axis_m_tvalid;
@@ -127,7 +121,6 @@ module quic_encrypt_mux #(
         for(genvar i = 0; i < NUM_MODULES; i++) begin : encrypt_mod
             quic_encrypt_single_wrapper #(
                 .C_AXIS_DATA_WIDTH (C_AXIS_DATA_WIDTH),
-                .C_AXIS_TUSER_WIDTH(C_AXIS_TUSER_WIDTH),
                 .DECRYPT(DECRYPT)
             ) quic_encrypt_single (
                 .axis_aclk    (axis_aclk),
