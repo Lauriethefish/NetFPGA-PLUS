@@ -70,11 +70,11 @@ set_property generate_synth_checkpoint false [get_files udp_checksum_setter_ip.x
 reset_target all [get_ips udp_checksum_setter_ip]
 generate_target all [get_ips udp_checksum_setter_ip]
 
-# QUIC segmentation
-create_ip -name quic_segment -vendor NetFPGA -library NetFPGA -module_name quic_segment_ip
-set_property generate_synth_checkpoint false [get_files quic_segment_ip.xci]
-reset_target all [get_ips quic_segment_ip]
-generate_target all [get_ips quic_segment_ip]
+# QUIC encryption
+create_ip -name quic_encrypt -vendor NetFPGA -library NetFPGA -module_name quic_encrypt_ip
+set_property generate_synth_checkpoint false [get_files quic_encrypt_ip.xci]
+reset_target all [get_ips quic_encrypt_ip]
+generate_target all [get_ips quic_encrypt_ip]
 
 create_ip -name nf_mac_attachment -vendor NetFPGA -library NetFPGA -module_name nf_mac_attachment_ip
 set_property CONFIG.C_M_AXIS_DATA_WIDTH ${datapath_width_bit} [get_ips nf_mac_attachment_ip]
@@ -284,7 +284,7 @@ update_compile_order -fileset sim_1
 
 unset env(PYTHONPATH)
 unset env(PYTHONHOME)
-set env(PYTHONPATH) ".:$::env(NFPLUS_FOLDER)/tools/scripts/:$::env(NFPLUS_FOLDER)/tools/scripts/NFTest:$::env(NFPLUS_FOLDER)/hw/projects/quic_segment/test"
+set env(PYTHONPATH) ".:$::env(NFPLUS_FOLDER)/tools/scripts/:$::env(NFPLUS_FOLDER)/tools/scripts/NFTest"
 set output [exec $::env(PYTHON_BNRY) $::env(NF_DESIGN_DIR)/test/${test_name}/run.py]
 puts $output
 

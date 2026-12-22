@@ -273,7 +273,7 @@ module nf_datapath #(
     );
 
     // Instantiate encryption IP
-	quic_segment encrypt
+	quic_encrypt encrypt
     (
       .axis_aclk(axis_aclk),
       .axis_resetn(axis_resetn), 
