@@ -32,7 +32,7 @@
 # Vivado Launch Script
 #### Change design settings here #######
 set device          $::env(DEVICE)
-set top quic_conntable
+set top quic_conntable_top
 set proj_dir ./synth
 set proj_dir ./project
 set public_repo_dir $::env(NFPLUS_FOLDER)/hw/lib/
@@ -79,8 +79,8 @@ update_ip_catalog
 # Discover local production RTL relative to this script. Shared dependencies
 # remain explicit; simulation wrappers live separately under hw/sim.
 set hw_dir [file normalize [file join [file dirname [info script]] ..]]
-set top_module_file "$hw_dir/hdl/quic_conntable.sv"
-set top_module_name quic_conntable
+set top_module_file "$hw_dir/hdl/quic_conntable_top.v"
+set top_module_name quic_conntable_top
 
 foreach rtl_dir [list [file join $hw_dir hdl]] {
     foreach rtl_file [lsort [glob -nocomplain -types f -directory $rtl_dir *.sv *.v *.vhd *.vhdl]] {
