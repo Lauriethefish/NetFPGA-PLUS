@@ -146,11 +146,12 @@ def format_tuser(key, iv, hp_key):
 
 print("Sending now: ")
 for index, length in enumerate((18, 21, 22, 23, 86, 87, 512, 1458)):
+    packet_no = index
     payload = Raw(bytes((offset + index) % 256 for offset in range(length)))
     pkt = (Ether(src=SA, dst=DA)
            / IP(src=SRC_IP, dst=DST_IP, ttl=TTL, id=index)
            / UDP(sport=8080, dport=4040)
-           / QUIC_1RTT(DstConnID="ABCDEFGH", PacketNumber=index)
+           / QUIC_1RTT(DstConnID="ABCDEFGH", PacketNumber=packet_no)
            / payload)
     pkt.time = ((1*(1e-8)) + (1e-6))
     pkts_sent.append(pkt)
@@ -158,7 +159,7 @@ for index, length in enumerate((18, 21, 22, 23, 86, 87, 512, 1458)):
     expected = payload.copy()
     # Ensure the expected crypto parameters are retrieved, noting that the IV
     # is generated from an XOR of the stored IV and the packet number.
-    expected.tuser = format_tuser(0x01010101, 0x02020202 ^ index, 0x03030303)
+    expected.tuser = format_tuser(0x01010101, 0x02020202 ^ packet_no, 0x03030303)
     expected.tuser_preserve = True
     # Until encryption is implemented, expect the same packet back.
     pkts_expected.append(expected)
