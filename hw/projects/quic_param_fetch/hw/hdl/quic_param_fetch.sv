@@ -9,27 +9,28 @@ module quic_param_fetch
     parameter C_AXIS_DATA_WIDTH
 )
 (
-    input axis_aclk,
-    input axis_resetn,
+	// Note: AXI stream and AXI Lite are expected to share the same clock.
+    input axi_aclk,
+    input axi_resetn,
 
     // AXI Lite interface, used for adding/removing sets of cryptographic keys
     // for connections.
-    output                        m_axil_awvalid,
-	output                 [31:0] m_axil_awaddr,
-	input                         m_axil_awready,
-	output                        m_axil_wvalid,
-	output                 [31:0] m_axil_wdata,
-	input                         m_axil_wready,
-	input                         m_axil_bvalid,
-	input                   [1:0] m_axil_bresp,
-	output                        m_axil_bready,
-	output                        m_axil_arvalid,
-	output                 [31:0] m_axil_araddr,
-	input                         m_axil_arready,
-	input                         m_axil_rvalid,
-	input                  [31:0] m_axil_rdata,
-	input                   [1:0] m_axil_rresp,
-	output                        m_axil_rready,
+    input                         s_axil_awvalid,
+	input                 [31:0]  s_axil_awaddr,
+	output reg                    s_axil_awready,
+	input                         s_axil_wvalid,
+	input                 [31:0]  s_axil_wdata,
+	output reg                    s_axil_wready,
+	output reg                    s_axil_bvalid,
+	output reg              [1:0] s_axil_bresp,
+	input                         s_axil_bready,
+	input                         s_axil_arvalid,
+	input                  [31:0] s_axil_araddr,
+	output reg                    s_axil_arready,
+	output reg                    s_axil_rvalid,
+	output reg             [31:0] s_axil_rdata,
+	output reg              [1:0] s_axil_rresp,
+	input                         s_axil_rready,
 
     input [C_AXIS_DATA_WIDTH-1:0]     s_axis_tdata,
 	input [(C_AXIS_DATA_WIDTH/8)-1:0] s_axis_tkeep,
@@ -63,7 +64,105 @@ module quic_param_fetch
 	assign m_axis_tlast  = s_axis_tlast;
 
 
+	/// AXI Lite interface for writing crypto parameters.
+	///
+	/// The structure below is accessed in 32 bit words to write the parameters,
+	/// and finally a special memory address is written to to indicate that
+	/// the parameters are complete and should be written into the parameter
+	/// storage IP.
+	typedef struct packed {
+		logic [31:0] src_ip;
+		logic [31:0] dst_ip;
+		logic [15:0] src_port;
+		logic [15:0] dst_port;
+		logic [31:0] dcid_length;
+		logic [160-1:0] dcid;
 
+		logic [127:0] quic_key;
+		logic [12*8-1:0] quic_iv;
+		logic [127:0] quic_hp_key;
+	} connection_params_t;
+
+	// Writing to this address saves the connection into storage.
+	localparam TRIGGER_WRITE_ADDRESS = 16'hFF00;
+
+	localparam NUM_WORDS_STORAGE = $bits(connection_params_t)/32;
+
+	reg [NUM_WORDS_STORAGE-1:0] [31:0] params_storage;
+	wire connection_params_t params = params_storage;
+
+	// 1 if we are currently writing connection parameters to storage.
+	// This prevents another set of connection parameters from starting a write
+	// until that first write is complete.
+	reg writing_connection_params;
+
+	reg [31:0] latched_awaddr;
+	wire [29:0] latched_awaddr_words = NUM_WORDS_STORAGE - latched_awaddr[31:2] - 1;
+
+	always_ff @(posedge axi_aclk) begin
+		if(!axi_resetn) begin
+			params_storage <= '0;
+			writing_connection_params <= '0;
+
+			s_axil_awready <= '0;
+			s_axil_bvalid <= '0;
+
+			s_axil_wready <= '0;
+			s_axil_bresp <= '0;
+			s_axil_awready <= '0;
+			s_axil_arready <= '0;
+			s_axil_rvalid <= '0;
+			s_axil_rdata <= '0;
+			s_axil_rresp <= '0;
+			latched_awaddr <= '0;
+		end else begin
+			// Simulate writing of connection parameters in a single clock cycle for now.
+			if(writing_connection_params) begin
+				writing_connection_params <= '0;
+			end
+
+			// Generate ready signals for writes: slave is ready to accept a write
+			// when there is a valid write address and data on the address/data buses.
+
+			if(s_axil_awvalid && ~s_axil_awready && !writing_connection_params) begin
+				s_axil_awready <= 1;
+			end else begin
+				s_axil_awready <= 0;
+			end
+
+			if(s_axil_wvalid && ~s_axil_wready && !writing_connection_params) begin
+				s_axil_wready <= 1;
+			end else begin
+				s_axil_wready <= 0;
+			end
+
+			// Buffer write address once it becomes valid, and before we have
+			// declared we are ready for the transaction.
+			if(~s_axil_awready && s_axil_awvalid) begin
+				latched_awaddr <= s_axil_awaddr;
+			end
+
+			if(s_axil_awready && s_axil_awvalid && s_axil_wready && s_axil_wvalid
+				&& ~s_axil_bvalid) begin
+				// Indicate a successful write response
+				s_axil_bvalid <= 1;
+				s_axil_bresp <= 2'b0;
+
+				// Carry out the ordinary write.
+				if(latched_awaddr_words < NUM_WORDS_STORAGE) begin
+					params_storage[latched_awaddr_words] <= s_axil_wdata;
+				end
+
+				if(latched_awaddr == TRIGGER_WRITE_ADDRESS) begin
+					writing_connection_params <= '1;
+				end
+			end else if(s_axil_bready && s_axil_bvalid) begin
+				// Clear the response once the master is ready.
+				s_axil_bvalid <= '0;
+			end
+		end
+	end
+	
 
 
 endmodule
