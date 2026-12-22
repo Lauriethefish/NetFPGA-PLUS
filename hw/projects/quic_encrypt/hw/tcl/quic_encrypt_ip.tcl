@@ -32,7 +32,7 @@
 # Vivado Launch Script
 #### Change design settings here #######
 set device          $::env(DEVICE)
-set top quic_encrypt
+set top quic_encrypt_top
 set proj_dir ./synth
 set proj_dir ./project
 set public_repo_dir $::env(NFPLUS_FOLDER)/hw/lib/
@@ -43,7 +43,7 @@ set ip_name 		{quic_encrypt}
 set lib_name 		{NetFPGA}
 set vendor_name 	{NetFPGA}
 set ip_display_name 	{quic_encrypt}
-set ip_description 	{QUIC encryption pipeline scaffold (pass-through)}
+set ip_description 	{QUIC encryption (payload protection)}
 set vendor_display_name {NetFPGA}
 set vendor_company_url 	{http://www.netfpga.org}
 set ip_version 		{1.0}
@@ -139,8 +139,8 @@ read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/add_start_buf.sv"
 # Discover local production RTL relative to this script. Shared dependencies
 # remain explicit; simulation wrappers live separately under hw/sim.
 set hw_dir [file normalize [file join [file dirname [info script]] ..]]
-set top_module_file "$hw_dir/hdl/quic_encrypt.sv"
-set top_module_name quic_encrypt
+set top_module_file "$hw_dir/hdl/quic_encrypt_top.v"
+set top_module_name quic_encrypt_top
 
 foreach rtl_dir [list [file join $hw_dir hdl]] {
     foreach rtl_file [lsort [glob -nocomplain -types f -directory $rtl_dir *.sv *.v *.vhd *.vhdl]] {

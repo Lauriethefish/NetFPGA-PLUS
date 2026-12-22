@@ -1,6 +1,6 @@
 import quic_conn_structs::*;
 
-module quic_encrypt #(
+module quic_encrypt_sim #(
     parameter C_AXIS_DATA_WIDTH = 512,
     parameter C_AXIS_TUSER_WIDTH = 128,
     parameter NUM_MODULES=2,

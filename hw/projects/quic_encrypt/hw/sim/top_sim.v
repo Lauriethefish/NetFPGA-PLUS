@@ -16,7 +16,7 @@ module top_sim #(
     wire [31:0] packet_count;
     wire barrier_req;
 
-    quic_encrypt #(.DECRYPT(DECRYPT)) dut (
+    quic_encrypt_sim #(.DECRYPT(DECRYPT)) dut (
         .axis_aclk(axis_aclk),
         .axis_resetn(axis_resetn),
         .s_axis_tdata(axis_i_tdata),
