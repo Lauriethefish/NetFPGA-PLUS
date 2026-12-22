@@ -18,6 +18,7 @@ CONN_PARAMS_T_QUIC_IV_OFFSET = CONN_PARAMS_T_QUIC_KEY_OFFSET + (key_size_bits//3
 CONN_PARAMS_T_QUIC_HP_KEY_OFFSET = CONN_PARAMS_T_QUIC_IV_OFFSET + (iv_size_bits//32)*4
 
 TRIGGER_WRITE_ADDRESS = 0xFF00
+TRIGGER_DELETE_ADDRESS = 0xFF04
 
 # Kindly supplied from https://stackoverflow.com/questions/9590965/convert-an-ip-string-to-a-number-and-vice-versa
 def ip2long(ip):
@@ -27,17 +28,15 @@ def ip2long(ip):
     packedIP = socket.inet_aton(ip)
     return struct.unpack("!L", packedIP)[0]
 
-# Generates AXI transactions write write the given connection information into
-# the connection storage IP.
-def generate_params_write(src_ip, # Source IP address, as a string
+# Generates AXI transactions to write a key referring to a connection into the IP.
+# The connection key is needed both for writes and deletions of parameters,
+# the crypto parameters themselves are only needed for writes.
+def generate_key_write(src_ip, # Source IP address, as a string
                           src_port, # Source port, as an integer
                           dst_ip, # Destination IP address as a string
                           dst_port, # Destination port, as an integer
-                          dcid, # Destination connection ID, as a byte array
-                          quic_key, # Packet protection key, an integer (128 bit)
-                          quic_iv,  # Packet protection IV, an integer (96 bit)
-                          quic_hp_key): # Header protection key, an integer (128 bit).
-    # Write the connection_params_t format in quic_param_fetch.sv
+                          dcid): # Destination connection ID, as a byte array
+    # Write the connection key portion of connection_params_t format in quic_param_fetch.sv
     nftest_regwrite(CONN_PARAMS_T_SRC_IP_OFFSET, ip2long(src_ip))
     nftest_regwrite(CONN_PARAMS_T_DST_IP_OFFSET, ip2long(dst_ip))
     nftest_regwrite(CONN_PARAMS_T_SRCDST_PORT_OFFSET, (src_port << 16) | dst_port)
@@ -52,6 +51,18 @@ def generate_params_write(src_ip, # Source IP address, as a string
         dcid_i = (dcid[4*i] << 24) + (dcid[4*i + 1] << 16) + (dcid[4*i + 2] << 8) + dcid[4*i + 3]
         nftest_regwrite(CONN_PARAMS_T_DCID_OFFSET + i*4, dcid_i)
 
+# Generates AXI transactions write write the given connection information into
+# the connection storage IP.
+def generate_params_write(src_ip, # Source IP address, as a string
+                          src_port, # Source port, as an integer
+                          dst_ip, # Destination IP address as a string
+                          dst_port, # Destination port, as an integer
+                          dcid, # Destination connection ID, as a byte array
+                          quic_key, # Packet protection key, an integer (128 bit)
+                          quic_iv,  # Packet protection IV, an integer (96 bit)
+                          quic_hp_key): # Header protection key, an integer (128 bit).
+    generate_key_write(src_ip, src_port, dst_ip, dst_port, dcid)
+
     for i in range(0, 128//32):
         key_i = (quic_key >> ((128//32 - i - 1)*32)) & 0xFFFFFFFF
         hp_key_i = (quic_hp_key >> ((128//32 - i - 1)*32)) & 0xFFFFFFFF
@@ -64,6 +75,15 @@ def generate_params_write(src_ip, # Source IP address, as a string
 
     # Trigger saving of the connection parameters.
     nftest_regwrite(TRIGGER_WRITE_ADDRESS, 0)
+
+def generate_delete_conn(src_ip, # Source IP address, as a string
+                          src_port, # Source port, as an integer
+                          dst_ip, # Destination IP address as a string
+                          dst_port, # Destination port, as an integer
+                          dcid): # Destination connection ID, as a byte array)
+    generate_key_write(src_ip, src_port, dst_ip, dst_port, dcid)
+
+    nftest_regwrite(TRIGGER_DELETE_ADDRESS, 0)
 
 # Generates the tuser value for a given expected key, IV and header protection key.
 # The tuser format used by NFTests is an array of integers, and each integer

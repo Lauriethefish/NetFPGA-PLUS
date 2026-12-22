@@ -65,10 +65,10 @@ module quic_param_fetch
 
 	localparam FIFO_DEPTH=16;
 
-	// Set to 1 when the management interface (AXI-Lite) is waiting to write
-	// a set of connection parameters into storage.
+	// Set to 1 when the management interface (AXI-Lite) has
+	// an outstanding transaction (write or delete).
 	// Management takes priority over outgoing packets.
-	reg awaiting_start_of_write;
+	reg awaiting_management_req;
 
 	reg is_first_in_transfer;
 	reg is_first_out_transfer;
@@ -77,7 +77,7 @@ module quic_param_fetch
 	wire fifo_full;
 	assign m_axis_tvalid = ~fifo_empty && (~is_first_out_transfer || table_op_complete);
 	assign m_axis_tuser_lookup_success = table_r_value_v;
-	assign s_axis_tready =	~fifo_full && ((table_ready && !awaiting_start_of_write)
+	assign s_axis_tready =	~fifo_full && ((table_ready && !awaiting_management_req)
 		|| !is_first_in_transfer);
 	assign start_reading_connection_params = is_first_in_transfer
 		&& s_axis_tvalid && s_axis_tready;
@@ -149,27 +149,30 @@ module quic_param_fetch
 
 	// Writing to this address saves the connection into storage.
 	localparam TRIGGER_WRITE_ADDRESS = 16'hFF00;
+	// Writing to this address deletes a connection from storage.
+	// Note that only the src/dst IP/port, DCID length and DCID need to be
+	// written before this operation.
+	localparam TRIGGER_DELETE_ADDRESS = 16'hFF04;
 
 	localparam NUM_WORDS_STORAGE = $bits(connection_params_t)/32;
 
 	reg [NUM_WORDS_STORAGE-1:0] [31:0] params_storage;
 	wire connection_params_t params = connection_params_t'(params_storage);
 
-	// 1 if we are currently writing connection parameters to storage.
-	// This prevents another set of connection parameters from starting a write
-	// until that first write is complete.
-	reg writing_connection_params;
-
-	reg start_writing_connection_params;
+	reg start_man_request;
+	typedef enum { WRITE, DELETE } pending_man_req_type;
+	pending_man_req_type pending_man_req;
 
 	reg [31:0] latched_awaddr;
 	wire [29:0] latched_awaddr_words = NUM_WORDS_STORAGE - latched_awaddr[31:2] - 1;
 
+	// 1 whenever a management request is ongoing that uses the connection params.
+	reg conn_params_in_use;
+
 	always_ff @(posedge axi_aclk) begin
 		if(!axi_resetn) begin
 			params_storage <= '0;
-			writing_connection_params <= '0;
-			start_writing_connection_params <= '0;
+			start_man_request <= '0;
 
 			s_axil_awready <= '0;
 			s_axil_bvalid <= '0;
@@ -185,22 +188,25 @@ module quic_param_fetch
 
 			is_first_in_transfer <= '1;
 			is_first_out_transfer <= '1;
-			awaiting_start_of_write <= '0;
+			awaiting_management_req <= '0;
+			pending_man_req <= WRITE;
+
+			conn_params_in_use <= '0;
 		end else begin
 			/// AXI Lite interface for management
 
 			// Begin table write once table is ready.
-			if(awaiting_start_of_write && table_ready) begin
-				start_writing_connection_params <= 1'b1;
-				awaiting_start_of_write <= '0;
+			if(awaiting_management_req && table_ready) begin
+				start_man_request <= 1'b1;
+				awaiting_management_req <= '0;
 			end
 
-			if(start_writing_connection_params) begin
-				start_writing_connection_params <= '0;
+			if(start_man_request) begin
+				start_man_request <= '0;
 			end
 
-			if(table_op_complete && writing_connection_params) begin
-				writing_connection_params <= '0;
+			if(table_op_complete && conn_params_in_use) begin
+				conn_params_in_use <= '0;
 				// Indicate a successful write response
 				s_axil_bvalid <= 1;
 				s_axil_bresp <= 2'b0;
@@ -209,13 +215,13 @@ module quic_param_fetch
 			// Generate ready signals for writes: slave is ready to accept a write
 			// when there is a valid write address and data on the address/data buses.
 
-			if(s_axil_awvalid && ~s_axil_awready && !writing_connection_params) begin
+			if(s_axil_awvalid && ~s_axil_awready && !conn_params_in_use) begin
 				s_axil_awready <= 1;
 			end else begin
 				s_axil_awready <= 0;
 			end
 
-			if(s_axil_wvalid && ~s_axil_wready && !writing_connection_params) begin
+			if(s_axil_wvalid && ~s_axil_wready && !conn_params_in_use) begin
 				s_axil_wready <= 1;
 			end else begin
 				s_axil_wready <= 0;
@@ -228,7 +234,7 @@ module quic_param_fetch
 			end
 
 			if(s_axil_awready && s_axil_awvalid && s_axil_wready && s_axil_wvalid
-				&& ~s_axil_bvalid) begin
+				&& ~conn_params_in_use) begin
 				// Carry out the ordinary write.
 				if(latched_awaddr_words < NUM_WORDS_STORAGE) begin
 					// Write completes immediately.
@@ -241,9 +247,16 @@ module quic_param_fetch
 				// storage.
 				if(latched_awaddr == TRIGGER_WRITE_ADDRESS) begin
 					// Prevent further reads from trying to use the parameters table.
-					awaiting_start_of_write <= '1;
+					awaiting_management_req <= '1;
 					// Indicate that we are not ready for more writes until this operation has completed.
-					writing_connection_params <= '1;
+					conn_params_in_use <= '1;
+					pending_man_req <= WRITE;
+				end
+
+				if(latched_awaddr == TRIGGER_DELETE_ADDRESS) begin
+					awaiting_management_req <= '1;
+					conn_params_in_use <= '1;
+					pending_man_req <= DELETE;
 				end
 			end else if(s_axil_bready && s_axil_bvalid) begin
 				// Clear the response once the master is ready.
@@ -266,7 +279,7 @@ module quic_param_fetch
 
 	/// Connection parameters storage.
 	wire quic_conn_key table_key = 
-	start_writing_connection_params ? '{
+	start_man_request ? '{
 		src_ip: params.src_ip,
 		src_port: params.src_port,
 		dst_ip: params.dst_ip,
@@ -306,7 +319,7 @@ module quic_param_fetch
 		.r_value_v       (table_r_value_v),
 		.delete_v        (table_delete_v),
 		.start_read      (start_reading_connection_params),
-		.start_write     (start_writing_connection_params),
-		.start_delete    (0)
+		.start_write     (start_man_request && pending_man_req == WRITE),
+		.start_delete    (start_man_request && pending_man_req == DELETE)
 	);
 endmodule
