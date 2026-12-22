@@ -61,7 +61,6 @@ def generate_params_write(src_ip, # Source IP address, as a string
     for i in range(0, 96//32):
         iv_i = (quic_iv >> ((96//32 - i - 1)*32)) & 0xFFFFFFFF
         nftest_regwrite(CONN_PARAMS_T_QUIC_IV_OFFSET + i*4, iv_i)
-        print(f"Writing IV at {CONN_PARAMS_T_QUIC_IV_OFFSET + i*4}")
 
     # Trigger saving of the connection parameters.
     nftest_regwrite(TRIGGER_WRITE_ADDRESS, 0)

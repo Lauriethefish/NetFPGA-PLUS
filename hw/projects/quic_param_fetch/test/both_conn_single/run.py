@@ -1,9 +1,7 @@
 #!/usr/bin/env python3
 
 #
-# Copyright (c) 2015 University of Cambridge
-# Copyright (c) 2015 Neelakandan Manihatty Bojan, Georgina Kalogeridou
-# All rights reserved.
+# Copyright (c) 2026 University of Cambridge
 #
 # This software was developed by Stanford University and the University of Cambridge Computer Laboratory
 # under National Science Foundation under Grant No. CNS-0855268,
@@ -30,7 +28,7 @@
 # @NETFPGA_LICENSE_HEADER_END@
 #
 # Author:
-#        Modified by Neelakandan Manihatty Bojan, Georgina Kalogeridou
+#        Laurie Fay.
 
 # Simple test for the parameter fetch with only a single connection.
 # Additionally verifies that packets not matching that connection do not
@@ -62,20 +60,28 @@ DA = "00:ca:fe:00:00:00"
 TTL = 64
 DST_IP = "192.168.1.1"
 SRC_IP = "192.168.0.1"
+SRC_PORT=8080
+DST_PORT=4040
+DCID="ABCDEFGH"
 
 pkts_expected = []
 pkts_sent = []
 
 print("Sending connection parameters")
+
+key = 0x01010101
+iv = 0x02020202
+hp_key = 0x03030303
+
 generate_params_write(
     src_ip=SRC_IP,
-    src_port=8080,
+    src_port=SRC_PORT,
     dst_ip=DST_IP,
-    dst_port=4040,
-    dcid=bytes("ABCDEFGH", "utf-8"),
-    quic_key=0x01010101,
-    quic_iv=0x02020202,
-    quic_hp_key=0x03030303
+    dst_port=DST_PORT,
+    dcid=bytes(DCID, "utf-8"),
+    quic_key=key,
+    quic_iv=iv,
+    quic_hp_key=hp_key
 )
 nftest_barrier()
 
@@ -87,8 +93,8 @@ for index, length in enumerate((18, 21, 22, 23, 86, 87, 512, 1458)):
 
     pkt = (Ether(src=SA, dst=DA)
            / IP(src=SRC_IP, dst=DST_IP, ttl=TTL, id=index)
-           / UDP(sport=8080, dport=4041 if simulate_nomatch else 4040)
-           / QUIC_1RTT(DstConnID="ABCDEFGH", PacketNumber=packet_no)
+           / UDP(sport=SRC_PORT, dport=DST_PORT+1 if simulate_nomatch else DST_PORT)
+           / QUIC_1RTT(DstConnID=DCID, PacketNumber=packet_no)
            / payload)
     pkt.time = ((1*(1e-8)) + (1e-6))
     pkts_sent.append(pkt)
@@ -99,10 +105,9 @@ for index, length in enumerate((18, 21, 22, 23, 86, 87, 512, 1458)):
     if simulate_nomatch:
         expected.tuser = format_tuser_nomatch()
     else:
-        expected.tuser = format_tuser(0x01010101, 0x02020202 ^ packet_no, 0x03030303)
+        expected.tuser = format_tuser(key, iv ^ packet_no, hp_key)
 
     expected.tuser_preserve = True
-    # Until encryption is implemented, expect the same packet back.
     pkts_expected.append(expected)
 
 nftest_send_single(pkts_sent)
