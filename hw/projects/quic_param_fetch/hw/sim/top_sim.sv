@@ -18,7 +18,8 @@ module top_sim (
     wire                            axis_i_tlast,  axis_noheader_tlast ,axis_o_tlast;
 
     wire quic_early_header_parse axis_noheader_tuser;
-    wire quic_full_header_parse axis_o_tuser;
+    wire quic_full_header_parse  axis_o_tuser;
+    wire                         axis_o_tuser_lookup_success;
 
     wire [31:0] packet_count;
     wire barrier_req;
@@ -78,12 +79,13 @@ module top_sim (
         .s_axis_tready (axis_noheader_tready),
         .s_axis_tlast  (axis_noheader_tlast),
 
-        .m_axis_tdata  (axis_o_tdata),
-        .m_axis_tkeep  (axis_o_tkeep),
-        .m_axis_tuser  (axis_o_tuser),
-        .m_axis_tvalid (axis_o_tvalid),
-        .m_axis_tready (axis_o_tready),
-        .m_axis_tlast  (axis_o_tlast)
+        .m_axis_tdata               (axis_o_tdata),
+        .m_axis_tkeep               (axis_o_tkeep),
+        .m_axis_tuser               (axis_o_tuser),
+        .m_axis_tuser_lookup_success(axis_o_tuser_lookup_success),
+        .m_axis_tvalid              (axis_o_tvalid),
+        .m_axis_tready              (axis_o_tready),
+        .m_axis_tlast               (axis_o_tlast)
     );
 
     header_extractor #(
@@ -125,7 +127,8 @@ module top_sim (
         .axi_aclk(axis_aclk),
         .s_axis_tdata(axis_o_tdata),
         .s_axis_tkeep(axis_o_tkeep),
-        .s_axis_tuser(axis_o_tuser.crypto_params),
+        // Use 0xFFFF.... to indicate crypto parameter lookup failure.
+        .s_axis_tuser(axis_o_tuser_lookup_success ? axis_o_tuser.crypto_params : '1),
         .s_axis_tvalid(axis_o_tvalid),
         .s_axis_tready(axis_o_tready),
         .s_axis_tlast(axis_o_tlast),

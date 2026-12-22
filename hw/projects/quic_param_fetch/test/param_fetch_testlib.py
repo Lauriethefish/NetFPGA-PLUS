@@ -73,3 +73,8 @@ def generate_params_write(src_ip, # Source IP address, as a string
 # by the datapath except for the first transfer).
 def format_tuser(key, iv, hp_key):
     return [key << (iv_size_bits + key_size_bits) | (iv << key_size_bits) | hp_key]
+
+# Generates the tuser value that is used when no connection parameters could
+# be retrieved for the given DCID and UDP 4-tuple.
+def format_tuser_nomatch():
+    return [(1 << (key_size_bits * 2 + iv_size_bits))-1]

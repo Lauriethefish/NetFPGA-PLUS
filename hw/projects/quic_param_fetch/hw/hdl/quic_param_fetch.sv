@@ -42,6 +42,8 @@ module quic_param_fetch
     output [C_AXIS_DATA_WIDTH-1:0]     m_axis_tdata,
 	output [(C_AXIS_DATA_WIDTH/8)-1:0] m_axis_tkeep,
 	output quic_full_header_parse      m_axis_tuser,
+	// Asserted only if the provided connection in s_axis_tuser existed.
+	output                             m_axis_tuser_lookup_success,
 	output                             m_axis_tvalid,
 	input                              m_axis_tready,
 	output                             m_axis_tlast
@@ -53,6 +55,7 @@ module quic_param_fetch
 	wire table_r_value_v;
 	wire table_delete_v;
 	wire start_reading_connection_params;
+	wire table_op_complete;
 
 	/// FIFO to hold packets while their connection parameters are being looked
 	/// up.
@@ -72,7 +75,8 @@ module quic_param_fetch
 
 	wire fifo_empty;
 	wire fifo_full;
-	assign m_axis_tvalid = ~fifo_empty && (~is_first_out_transfer || table_r_value_v);
+	assign m_axis_tvalid = ~fifo_empty && (~is_first_out_transfer || table_op_complete);
+	assign m_axis_tuser_lookup_success = table_r_value_v;
 	assign s_axis_tready =	~fifo_full && ((table_ready && !awaiting_start_of_write)
 		|| !is_first_in_transfer);
 	assign start_reading_connection_params = is_first_in_transfer
@@ -160,7 +164,6 @@ module quic_param_fetch
 
 	reg [31:0] latched_awaddr;
 	wire [29:0] latched_awaddr_words = NUM_WORDS_STORAGE - latched_awaddr[31:2] - 1;
-	wire table_op_complete;
 
 	always_ff @(posedge axi_aclk) begin
 		if(!axi_resetn) begin
@@ -258,15 +261,27 @@ module quic_param_fetch
 		end
 	end
 
+	wire [160-1:0] dcid_mask_rev = 160'((161'd1 << s_axis_tuser.quic_dcid_length*8) - 1);
+	wire [160-1:0] dcid_mask = {<<1{dcid_mask_rev}};
+
 	/// Connection parameters storage.
-	wire quic_conn_key table_key = '{
+	wire quic_conn_key table_key = 
+	start_writing_connection_params ? '{
 		src_ip: params.src_ip,
 		src_port: params.src_port,
 		dst_ip: params.dst_ip,
 		dst_port: params.dst_port,
 		quic_dcid: params.dcid,
 		quic_dcid_length_bytes: 5'(params.dcid_length)
-	};
+	} : start_reading_connection_params ? '{
+		src_ip: s_axis_tuser.udpip.src_addr,
+		src_port: s_axis_tuser.udpip.src_port,
+		dst_ip: s_axis_tuser.udpip.dst_addr,
+		dst_port: s_axis_tuser.udpip.dst_port,
+		// Mask out the DCID so that only the portion within its length is non-zero
+		quic_dcid: s_axis_tuser.quic_dcid & dcid_mask,
+		quic_dcid_length_bytes: s_axis_tuser.quic_dcid_length
+	} : '0;
 	wire quic_conn_value table_w_value = '{
 		crypto_params: '{
 			key: params.quic_key,
