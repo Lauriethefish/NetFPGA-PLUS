@@ -39,7 +39,8 @@ set sim_top top_tb
 set board  $::env(BOARD)
 set board_name  $::env(BOARD_NAME)
 set proj_dir ./project
-set repo_dir ./ip_repo
+set public_repo_dir $::env(NFPLUS_FOLDER)/hw/lib/
+set projects_dir $::env(NFPLUS_FOLDER)/hw/projects
 set project_constraints ./constraints/${board_name}_switch.xdc
 
 set test_name [lindex $argv 0]
@@ -57,7 +58,8 @@ puts "Creating QUIC parameter fetching IP (sim)"
 # set IP paths
 #####################################
 create_fileset -constrset -quiet constraints
-set_property ip_repo_paths $::env(NFPLUS_FOLDER)/hw/lib  [current_fileset]
+set ip_repos_list [list $public_repo_dir $projects_dir]
+set_property ip_repo_paths ${ip_repos_list} [current_fileset]
 update_ip_catalog -verbose
 #####################################
 # Design Parameters on NF_DATAPATH
@@ -85,6 +87,11 @@ create_ip -name barrier -vendor NetFPGA -library NetFPGA -module_name barrier_ip
 set_property CONFIG.NUM_PORTS 1 [get_ips barrier_ip]
 reset_target all [get_ips barrier_ip]
 generate_target all [get_ips barrier_ip]
+
+create_ip -name quic_conntable -vendor NetFPGA -library NetFPGA -module_name quic_conntable_ip
+reset_target all [get_ips quic_conntable_ip]
+generate_target all [get_ips quic_conntable_ip]
+
 
 #####################################
 # Project Structure & IP Build

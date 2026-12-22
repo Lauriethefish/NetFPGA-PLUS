@@ -36,4 +36,34 @@ module quic_segment_axis_sim_record_ip0 (
 );
 endmodule
 
+module quic_conntable_top #(
+    parameter NUM_ENTRIES=1024,
+    localparam QUIC_CONN_KEY_SIZE=261,
+    localparam QUIC_CONN_VALUE_SIZE=414,
+    localparam QUIC_CONN_LOOKUP_RESULT_SIZE=414
+)   (
+    input clk,
+    input rst,
+    output ready,
+
+    input [QUIC_CONN_KEY_SIZE-1:0] key,
+
+    input [1:0] packet_no_length,
+    input [31:0] packet_no,
+
+    input [QUIC_CONN_VALUE_SIZE-1:0] w_value,
+    output [QUIC_CONN_LOOKUP_RESULT_SIZE-1:0] r_value,
+
+    output op_complete,
+    output r_value_v,
+    output delete_v,
+
+    input start_read,
+    input start_write,
+    input start_delete
+);
+
+endmodule
+
+
 `pragma diagnostic pop
