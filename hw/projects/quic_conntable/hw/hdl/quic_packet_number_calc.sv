@@ -18,10 +18,19 @@ module quic_packet_number_calc(
     wire [61:0] candidate_pn = (expected_pn & 62'(~pn_mask)) | 62'(truncated_pn);
     
     assign full_packet_no = 
-        (candidate_pn <= expected_pn - pn_hwin) && (candidate_pn < (63'(1) << 62) - pn_win)
+        (candidate_pn <= expected_pn - pn_hwin && 
+            // Check that subtracting pn_hwin doesn't underflow
+            (expected_pn - pn_hwin) < expected_pn) &&
+             (candidate_pn < (63'(1) << 62) - pn_win)
+
             ? candidate_pn + pn_win
             
-        : (candidate_pn > expected_pn + pn_hwin) && (candidate_pn >= pn_win) ? candidate_pn - pn_win
+        : (candidate_pn > expected_pn + pn_hwin &&
+            // Check that adding pn_hwin doesn't overflow.
+            (expected_pn + pn_hwin) > expected_pn) && 
+            (candidate_pn >= pn_win) 
+            
+            ? candidate_pn - pn_win
         : candidate_pn;
 
 endmodule
