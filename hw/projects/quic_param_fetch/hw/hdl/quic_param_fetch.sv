@@ -46,22 +46,83 @@ module quic_param_fetch
 	input                              m_axis_tready,
 	output                             m_axis_tlast
 );
+	// Whether connection storage is ready for a request.
+	wire table_ready;
+	wire quic_conn_lookup_result table_r_value;
 
-	assign m_axis_tdata  = s_axis_tdata;
-	assign m_axis_tkeep  = s_axis_tkeep;
+	wire table_r_value_v;
+	wire table_delete_v;
+	wire start_reading_connection_params;
 
-	// Assign temporary parameters.
-	assign m_axis_tuser  = '{
-		early_parse: s_axis_tuser,
+	/// FIFO to hold packets while their connection parameters are being looked
+	/// up.
+	/// Packet lookup begins when the first transfer of a packet enters the FIFO.
+	/// By the time the next packet needs to enter the FIFO, the lookup will
+	/// generally have completed, except for very short packets.
+
+	localparam FIFO_DEPTH=16;
+
+	// Set to 1 when the management interface (AXI-Lite) is waiting to write
+	// a set of connection parameters into storage.
+	// Management takes priority over outgoing packets.
+	reg awaiting_start_of_write;
+
+	reg is_first_in_transfer;
+	reg is_first_out_transfer;
+
+	wire fifo_empty;
+	wire fifo_full;
+	assign m_axis_tvalid = ~fifo_empty && (~is_first_out_transfer || table_r_value_v);
+	assign s_axis_tready =	~fifo_full && ((table_ready && !awaiting_start_of_write)
+		|| !is_first_in_transfer);
+	assign start_reading_connection_params = is_first_in_transfer
+		&& s_axis_tvalid && s_axis_tready;
+
+	wire quic_early_header_parse m_axis_tuser_early;
+	assign m_axis_tuser = '{
+		early_parse: m_axis_tuser_early,
 		crypto_params: '{
-			key: 4,
-			packet_protection_iv: 5,
-			header_protection: 6
+			key: table_r_value.crypto_params.key,
+			packet_protection_iv: table_r_value.crypto_params.packet_protection_iv
+				^ 96'(table_r_value.decoded_packet_number),
+			header_protection: table_r_value.crypto_params.header_protection
 		}
 	};
-	assign m_axis_tvalid = s_axis_tvalid;
-	assign s_axis_tready = m_axis_tready;
-	assign m_axis_tlast  = s_axis_tlast;
+
+	xpm_fifo_sync # (
+       .FIFO_WRITE_DEPTH    (FIFO_DEPTH),
+       .WRITE_DATA_WIDTH    (C_AXIS_DATA_WIDTH+C_AXIS_DATA_WIDTH/8+$bits(quic_early_header_parse)+1),
+       .PROG_FULL_THRESH    (),
+       .READ_MODE           ("FWFT"),
+       .FIFO_READ_LATENCY   (0),
+       .READ_DATA_WIDTH     (C_AXIS_DATA_WIDTH+C_AXIS_DATA_WIDTH/8+$bits(quic_early_header_parse)+1)
+    ) input_fifo (
+       .sleep            (1'b0),
+       .rst              (!axi_resetn),
+       .wr_clk           (axi_aclk),
+       .wr_en            (s_axis_tvalid && s_axis_tready),
+       .din              ({s_axis_tdata, s_axis_tkeep, s_axis_tuser, s_axis_tlast}),
+       .full             (fifo_full),
+       .prog_full        (),
+       .wr_data_count    (),
+       .overflow         (),
+       .wr_rst_busy      (),
+       .rd_en            (m_axis_tvalid && m_axis_tready),
+       .dout             ({m_axis_tdata, m_axis_tkeep, m_axis_tuser_early, m_axis_tlast}),
+       .data_valid       (),
+       .empty            (fifo_empty),
+       .prog_empty       (),
+       .rd_data_count    (),
+       .underflow        (),
+       .rd_rst_busy      (),
+       .injectsbiterr    (1'b0),
+       .injectdbiterr    (1'b0),
+       .sbiterr          (),
+       .dbiterr          (),
+       .almost_empty     (),
+       .almost_full      (),
+       .wr_ack           ()
+    );
 
 	/// AXI Lite interface for writing crypto parameters.
 	///
@@ -118,14 +179,28 @@ module quic_param_fetch
 			s_axil_rdata <= '0;
 			s_axil_rresp <= '0;
 			latched_awaddr <= '0;
+
+			is_first_in_transfer <= '1;
+			is_first_out_transfer <= '1;
+			awaiting_start_of_write <= '0;
 		end else begin
-			// Simulate writing of connection parameters in a single clock cycle for now.
+			/// AXI Lite interface for management
+
+			// Begin table write once table is ready.
+			if(awaiting_start_of_write && table_ready) begin
+				start_writing_connection_params <= 1'b1;
+				awaiting_start_of_write <= '0;
+			end
+
 			if(start_writing_connection_params) begin
 				start_writing_connection_params <= '0;
 			end
 
-			if(table_op_complete) begin
+			if(table_op_complete && writing_connection_params) begin
 				writing_connection_params <= '0;
+				// Indicate a successful write response
+				s_axil_bvalid <= 1;
+				s_axil_bresp <= 2'b0;
 			end
 
 			// Generate ready signals for writes: slave is ready to accept a write
@@ -151,22 +226,34 @@ module quic_param_fetch
 
 			if(s_axil_awready && s_axil_awvalid && s_axil_wready && s_axil_wvalid
 				&& ~s_axil_bvalid) begin
-				// Indicate a successful write response
-				s_axil_bvalid <= 1;
-				s_axil_bresp <= 2'b0;
-
 				// Carry out the ordinary write.
 				if(latched_awaddr_words < NUM_WORDS_STORAGE) begin
+					// Write completes immediately.
 					params_storage[latched_awaddr_words] <= s_axil_wdata;
+					s_axil_bvalid <= 1;
+					s_axil_bresp <= 2'b0;
 				end
 
+				// Finish writing the connection parameters, i.e. trigger a write into the parameter
+				// storage.
 				if(latched_awaddr == TRIGGER_WRITE_ADDRESS) begin
+					// Prevent further reads from trying to use the parameters table.
+					awaiting_start_of_write <= '1;
+					// Indicate that we are not ready for more writes until this operation has completed.
 					writing_connection_params <= '1;
-					start_writing_connection_params <= '1;
 				end
 			end else if(s_axil_bready && s_axil_bvalid) begin
 				// Clear the response once the master is ready.
 				s_axil_bvalid <= '0;
+			end
+
+			/// AXI Stream interface: input side
+			if(m_axis_tvalid && m_axis_tready) begin
+				is_first_out_transfer <= m_axis_tlast;
+			end
+
+			if(s_axis_tvalid && s_axis_tready) begin
+				is_first_in_transfer <= s_axis_tlast;
 			end
 		end
 	end
@@ -180,7 +267,6 @@ module quic_param_fetch
 		quic_dcid: params.dcid,
 		quic_dcid_length_bytes: 5'(params.dcid_length)
 	};
-	wire quic_conn_lookup_result table_r_value;
 	wire quic_conn_value table_w_value = '{
 		crypto_params: '{
 			key: params.quic_key,
@@ -189,9 +275,6 @@ module quic_param_fetch
 		},
 		most_recent_packet_number: 0
 	};
-	wire table_r_value_v;
-	wire table_delete_v;
-	wire table_ready;
 
 	quic_conntable_top #(
 		.NUM_ENTRIES(1024)
@@ -200,14 +283,14 @@ module quic_param_fetch
 		.rst             (!axi_resetn),
 		.ready           (table_ready),
 		.key             (table_key),
-		.packet_no_length('0),
-		.packet_no       ('0),
+		.packet_no_length(s_axis_tuser.quic_trunc_packet_number_length),
+		.packet_no       (s_axis_tuser.quic_trunc_packet_number),
 		.w_value         (table_w_value),
 		.r_value         (table_r_value),
 		.op_complete     (table_op_complete),
 		.r_value_v       (table_r_value_v),
 		.delete_v        (table_delete_v),
-		.start_read      (0),
+		.start_read      (start_reading_connection_params),
 		.start_write     (start_writing_connection_params),
 		.start_delete    (0)
 	);

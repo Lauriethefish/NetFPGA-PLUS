@@ -156,7 +156,9 @@ for index, length in enumerate((18, 21, 22, 23, 86, 87, 512, 1458)):
     pkts_sent.append(pkt)
 
     expected = payload.copy()
-    expected.tuser = format_tuser(4, 5, 6) # Fixed parameters currently in use
+    # Ensure the expected crypto parameters are retrieved, noting that the IV
+    # is generated from an XOR of the stored IV and the packet number.
+    expected.tuser = format_tuser(0x01010101, 0x02020202 ^ index, 0x03030303)
     expected.tuser_preserve = True
     # Until encryption is implemented, expect the same packet back.
     pkts_expected.append(expected)
