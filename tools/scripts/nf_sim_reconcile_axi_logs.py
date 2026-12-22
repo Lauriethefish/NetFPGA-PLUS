@@ -48,25 +48,28 @@ def reconcile_axi( log_pkts, exp_pkts ):
     """
     Reconcile list of logged AXI packets with list of expected packets.
     """
-    if log_pkts == exp_pkts:
-        print('\tPASS (%d packets expected, %d packets received)' % (len(exp_pkts), len(log_pkts)))
-        return False
-    else:
-        for logged, expected, i in zip(log_pkts, exp_pkts, range(0, len(log_pkts))):
-            if(logged != expected):
-                print(f"DIFFERS: packet no {i}: {logged} vs {expected}!")
-                print(f"EXPECTED: {bytes(expected).hex()}")
-                print(f"LOGGED__: {bytes(logged).hex()}")
-                if UDP in logged.getlayer(2):
-                    print(f"Checksum: {logged.getlayer(2)[UDP].chksum} vs {expected.getlayer(2)[UDP].chksum}")
+    fail = False
 
-            if logged.tuser[0] != expected.tuser[0]:
-                print(f"TUSER DIFFERS: packet no {i}")
-                print(f"EXPECTED: {expected.tuser[0]:X}")
-                print(f"LOGGED__: {logged.tuser[0]:X}")
+    for logged, expected, i in zip(log_pkts, exp_pkts, range(0, len(log_pkts))):
+        if logged != expected:
+            fail = True
+            print(f"DIFFERS: packet no {i}: {logged} vs {expected}!")
+            print(f"EXPECTED: {bytes(expected).hex()}")
+            print(f"LOGGED__: {bytes(logged).hex()}")
+            if UDP in logged.getlayer(2):
+                print(f"Checksum: {logged.getlayer(2)[UDP].chksum} vs {expected.getlayer(2)[UDP].chksum}")
 
+        if logged.tuser[0] != expected.tuser[0]:
+            fail = True
+            print(f"TUSER DIFFERS: packet no {i}")
+            print(f"EXPECTED: {expected.tuser[0]:X}")
+            print(f"LOGGED__: {logged.tuser[0]:X}")
+
+    if fail:
         print('\tFAIL (%d packets expected, %d packets received)' % (len(exp_pkts), len(log_pkts)))
-        return True
+    else:
+        print('\tPASS (%d packets expected, %d packets received)' % (len(exp_pkts), len(log_pkts)))
+    return True
 
 
 def main():
