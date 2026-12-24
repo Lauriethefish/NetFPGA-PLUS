@@ -72,6 +72,7 @@ print("Sending connection parameters")
 key = 0x01010101
 iv = 0x02020202
 hp_key = 0x03030303
+set_paramfetch_memoffset(0x0)
 
 # Add a connection's parameters
 generate_params_write(

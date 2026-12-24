@@ -66,6 +66,7 @@ NUM_CONNECTIONS=512
 
 pkts_expected = []
 pkts_sent = []
+set_paramfetch_memoffset(0x0)
 
 print("Sending connection parameters")
 

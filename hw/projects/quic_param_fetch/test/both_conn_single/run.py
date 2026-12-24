@@ -73,6 +73,7 @@ key = 0x01010101
 iv = 0x02020202
 hp_key = 0x03030303
 
+set_paramfetch_memoffset(0x0)
 generate_params_write(
     src_ip=SRC_IP,
     src_port=SRC_PORT,
