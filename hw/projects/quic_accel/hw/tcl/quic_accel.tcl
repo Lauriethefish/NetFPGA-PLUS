@@ -335,12 +335,12 @@ generate_target all [get_ips axi_crossbar_dp]
 # TODO: The tuser widths here are hardcoded
 
 # AXI register slice configured for SLR crossings
-create_ip -name axis_register_slice -vendor xilinx.com -library ip -version 1.1 -module_name axis_register_slice_1
+create_ip -name axis_register_slice -vendor xilinx.com -library ip -version 1.1 -module_name axis_register_slice_narrow
 
-set_property CONFIG.HAS_TKEEP 1 [get_ips axis_register_slice_1]
-set_property CONFIG.HAS_TLAST 1 [get_ips axis_register_slice_1]
-set_property CONFIG.TDATA_NUM_BYTES ${datapath_width_byte} [get_ips axis_register_slice_1]
-set_property CONFIG.TUSER_WIDTH 128 [get_ips axis_register_slice_1]
+set_property CONFIG.HAS_TKEEP 1 [get_ips axis_register_slice_narrow]
+set_property CONFIG.HAS_TLAST 1 [get_ips axis_register_slice_narrow]
+set_property CONFIG.TDATA_NUM_BYTES ${datapath_width_byte} [get_ips axis_register_slice_narrow]
+set_property CONFIG.TUSER_WIDTH 128 [get_ips axis_register_slice_narrow]
 
 # Separate axis_register_slice for padding out the space between the CMAC and the MAC attachment.
 create_ip -name axis_register_slice -vendor xilinx.com -library ip -version 1.1 -module_name axis_register_slice_cmac
@@ -480,11 +480,16 @@ set_property generate_synth_checkpoint false [get_files clk_wiz_1.xci]
 reset_target all [get_ips clk_wiz_1]
 generate_target all [get_ips clk_wiz_1]
 
-read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/quic_conn_structs.sv"
+read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/quic_1rtt_header_gen.sv"
+read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/header_reconstructor.sv"
+read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/header_extractor.sv"
+read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/take_start_buf.sv"
+read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/add_start_buf.sv"
 read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/ip_header_calc.sv"
 read_verilog -sv "$::env(NF_DESIGN_DIR)/hw/hdl/axil_register_bank.sv"
 read_verilog -sv "$::env(NF_DESIGN_DIR)/hw/hdl/incoming_filter.sv"
 read_verilog -sv "$::env(NF_DESIGN_DIR)/hw/hdl/padder.sv"
+read_verilog -sv "$::env(NF_DESIGN_DIR)/hw/hdl/tx_datapath.sv"
 read_verilog -sv "$::env(NF_DESIGN_DIR)/hw/hdl/nf_datapath.sv"
 read_verilog -sv "$::env(NF_DESIGN_DIR)/hw/hdl/top_wrapper.sv"
 read_verilog "$::env(NF_DESIGN_DIR)/hw/hdl/top.v"

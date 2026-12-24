@@ -230,9 +230,7 @@ module tx_datapath
         .m_axis_tready(axis_noheader_r_tready)
     );
 
-    quic_param_fetch_ip #(
-        .C_AXIS_DATA_WIDTH(C_AXIS_DATA_WIDTH)
-     ) quic_param_fetch (
+    quic_param_fetch_ip quic_param_fetch (
         .axi_aclk                   (axis_aclk),
         .axi_resetn                 (axis_resetn),
         .s_axil_awvalid             (S_AXI_AWVALID),

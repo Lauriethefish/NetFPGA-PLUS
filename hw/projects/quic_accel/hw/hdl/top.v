@@ -324,8 +324,7 @@ module top #(
 
   nf_datapath #(
 		.C_S_AXI_DATA_WIDTH(32),          
-		.C_S_AXI_ADDR_WIDTH(32),          
-		.C_BASEADDR(32'h00000000),
+		.C_S_AXI_ADDR_WIDTH(32),         
 
 		.C_AXIS_DATA_WIDTH(C_DATA_WIDTH),
 		.C_AXIS_TUSER_WIDTH(C_TUSER_WIDTH)
