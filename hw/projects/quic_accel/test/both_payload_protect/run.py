@@ -88,11 +88,17 @@ generate_params_write(
 override_key(key, iv)
 nftest_barrier()
 
-generate_testcases(pkts_send, pkts_expected, checksum=True, num_random_lengths=800,
+generate_testcases(pkts_send, pkts_expected, checksum=True,
                    use_sequential_packet_nums=True)
 
+# Add trailers to all sent packets indicating they are for offload.
+def build_trailer(for_encryption_offload=False, dcid_length=8):
+   return Padding([*([0x0] * 6), dcid_length, 1 if for_encryption_offload else 0])
+
 for (pkt, expected) in zip(pkts_send, pkts_expected):
-   nftest_send_dma('nf0', pkt)
+   pkt_with_trailer = pkt / build_trailer(for_encryption_offload=True, dcid_length=8)
+
+   nftest_send_dma('nf0', pkt_with_trailer)
    nftest_expect_phy('nf0', expected)
 
 nftest_barrier()

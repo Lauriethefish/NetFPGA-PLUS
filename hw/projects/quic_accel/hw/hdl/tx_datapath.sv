@@ -61,6 +61,15 @@ module tx_datapath
     input                                      m_axis_phy_tready,
     output                                     m_axis_phy_tlast
 );
+
+    // Offload input after trailers removed and extracted sideband.
+    wire [C_AXIS_DATA_WIDTH - 1:0]         axis_trailerrem_tdata;
+    wire [((C_AXIS_DATA_WIDTH / 8)) - 1:0] axis_trailerrem_tkeep;
+    wire [C_AXIS_TUSER_WIDTH-1:0]          axis_trailerrem_tuser;
+    wire                                   axis_trailerrem_tvalid;
+    wire                                   axis_trailerrem_tready;
+    wire                                   axis_trailerrem_tlast;
+
     // Offload input on TX path
     wire [C_AXIS_DATA_WIDTH - 1:0]         axis_offload_tdata;
     wire [((C_AXIS_DATA_WIDTH / 8)) - 1:0] axis_offload_tkeep;
@@ -142,17 +151,29 @@ module tx_datapath
 
     /// Pipeline, in the order stated above:
     
-    incoming_filter
-    #(
-        .C_AXIS_DATA_WIDTH(C_AXIS_DATA_WIDTH),
+    trailer_removal #(
+        .C_AXIS_DATA_WIDTH (C_AXIS_DATA_WIDTH),
         .C_AXIS_TUSER_WIDTH(C_AXIS_TUSER_WIDTH)
-    )
-    offload_filter (
-        .s_axis_tdata(s_axis_dma_tdata),
-        .s_axis_tuser(s_axis_dma_tuser),
-        
-        .is_offloadable(can_offload_new_from_dma)
+     ) trailer_removal (
+        .axis_aclk    (axis_aclk),
+        .axis_resetn  (axis_resetn),
+        .s_axis_tdata (s_axis_dma_tdata),
+        .s_axis_tkeep (s_axis_dma_tkeep),
+        .s_axis_tuser (s_axis_dma_tuser),
+        .s_axis_tvalid(s_axis_dma_tvalid),
+        .s_axis_tready(s_axis_dma_tready),
+        .s_axis_tlast (s_axis_dma_tlast),
+        .m_axis_tdata (axis_trailerrem_tdata),
+        .m_axis_tkeep (axis_trailerrem_tkeep),
+        .m_axis_tuser (axis_trailerrem_tuser),
+        .m_axis_tvalid(axis_trailerrem_tvalid),
+        .m_axis_tready(axis_trailerrem_tready),
+        .m_axis_tlast (axis_trailerrem_tlast)
     );
+
+    wire [63:0] trailers_rev = axis_trailerrem_tuser[127:64];
+    wire [63:0] trailers = {<<8{trailers_rev}};
+    assign can_offload_new_from_dma = trailers[0];
 
     wire can_offload_from_dma;
     assign can_offload_from_dma = is_new_packet ? can_offload_new_from_dma : can_offload_last_from_dma;
@@ -161,7 +182,7 @@ module tx_datapath
         if(!axis_resetn) begin
             is_new_packet <= 1'b1;
         end else begin
-            if(s_axis_dma_tvalid && s_axis_dma_tready) begin
+            if(axis_trailerrem_tvalid && axis_trailerrem_tready) begin
                 is_new_packet <= s_axis_dma_tlast;
                 can_offload_last_from_dma <= can_offload_from_dma;
             end
@@ -173,12 +194,12 @@ module tx_datapath
     (
         .aclk(axis_aclk),
         .aresetn(axis_resetn),
-        .s_axis_tdata (s_axis_dma_tdata),
-        .s_axis_tvalid(s_axis_dma_tvalid),
-        .s_axis_tuser (s_axis_dma_tuser),
-        .s_axis_tlast (s_axis_dma_tlast),
-        .s_axis_tkeep (s_axis_dma_tkeep),
-        .s_axis_tready(s_axis_dma_tready),
+        .s_axis_tdata (axis_trailerrem_tdata),
+        .s_axis_tvalid(axis_trailerrem_tvalid),
+        .s_axis_tuser (axis_trailerrem_tuser),
+        .s_axis_tlast (axis_trailerrem_tlast),
+        .s_axis_tkeep (axis_trailerrem_tkeep),
+        .s_axis_tready(axis_trailerrem_tready),
         .s_axis_tdest(can_offload_from_dma),
 
         .m_axis_tdata({ axis_offload_tdata,  axis_bypass_tdata}),
@@ -188,6 +209,10 @@ module tx_datapath
         .m_axis_tkeep({ axis_offload_tkeep,  axis_bypass_tkeep}),
         .m_axis_tready({axis_offload_tready, axis_bypass_tready})
     );
+    
+    wire [63:0] offload_trailers_rev = axis_offload_tuser[127:64];
+    wire [63:0] offload_trailers = {<<8{offload_trailers_rev}};
+    wire [7:0] dcid_length = offload_trailers[15:8];    
 
     header_extractor #(
         .C_AXIS_DATA_WIDTH (C_AXIS_DATA_WIDTH),
@@ -197,9 +222,7 @@ module tx_datapath
         .axis_resetn  (axis_resetn),
         .s_axis_tdata (axis_offload_tdata),
         .s_axis_tkeep (axis_offload_tkeep),
-        // Provide DCID length: TODO extract packet trailer and get DCID length
-        // from this.
-        .s_axis_tuser ({(128-8-16)'('0), 8'd8, axis_offload_tuser[15:0]}),
+        .s_axis_tuser ({(128-8-16)'('0), dcid_length, axis_offload_tuser[15:0]}),
         .s_axis_tvalid(axis_offload_tvalid),
         .s_axis_tready(axis_offload_tready),
         .s_axis_tlast (axis_offload_tlast),
