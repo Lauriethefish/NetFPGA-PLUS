@@ -4,13 +4,13 @@ import quic_conn_structs::*;
 /// Packet transmision datapath.
 // Current stages:
 // - Packet classifier: checks whether packets suitable for offload.
-// - Splitter: offload packets bypass system (CURRENTLY DROPPED)
+// - Splitter: offload packets bypass system
 // - Header extraction
 // - QUIC parameter fetching
 // - QUIC encryption
 // - Header reconstruction
 // - UDP and IP checksum calculation.
-// - Merger: merge with packets insuitable to be offloaded. (CURRENTLY MISSING)
+// - Merger: merge with packets insuitable to be offloaded.
 module tx_datapath
 #(
     //Slave AXI parameters
@@ -85,7 +85,6 @@ module tx_datapath
     wire                                   axis_bypass_tvalid;
     wire                                   axis_bypass_tready;
     wire                                   axis_bypass_tlast;
-    assign axis_bypass_tready = 1; // TODO: Currently bypass packets dropped.
 
     // Packets after headers have been extracted sideband
     wire [C_AXIS_DATA_WIDTH - 1:0]         axis_noheader_tdata;
@@ -143,7 +142,13 @@ module tx_datapath
     wire                                   axis_ipchksmd_tready;
     wire                                   axis_ipchksmd_tlast;
 
-    // (post UDP checksum connects directly to output)    
+    // Post UDP checksum, before combined with bypass data into output.
+    wire [C_AXIS_DATA_WIDTH - 1:0]         axis_udpchksmd_tdata;
+    wire [((C_AXIS_DATA_WIDTH / 8)) - 1:0] axis_udpchksmd_tkeep;
+    wire [C_AXIS_TUSER_WIDTH-1:0]          axis_udpchksmd_tuser;
+    wire                                   axis_udpchksmd_tvalid;
+    wire                                   axis_udpchksmd_tready;
+    wire                                   axis_udpchksmd_tlast;
 
     reg is_new_packet;
     reg can_offload_last_from_dma;
@@ -383,13 +388,33 @@ module tx_datapath
       .s_axis_tready(axis_ipchksmd_tready), 
       .s_axis_tlast (axis_ipchksmd_tlast),
 
-      .m_axis_tdata (m_axis_phy_tdata), 
-      .m_axis_tkeep (m_axis_phy_tkeep), 
-      .m_axis_tuser (m_axis_phy_tuser), 
-      .m_axis_tvalid(m_axis_phy_tvalid), 
-      .m_axis_tready(m_axis_phy_tready), 
-      .m_axis_tlast (m_axis_phy_tlast)
+      .m_axis_tdata (axis_udpchksmd_tdata), 
+      .m_axis_tkeep (axis_udpchksmd_tkeep), 
+      .m_axis_tuser (axis_udpchksmd_tuser), 
+      .m_axis_tvalid(axis_udpchksmd_tvalid), 
+      .m_axis_tready(axis_udpchksmd_tready), 
+      .m_axis_tlast (axis_udpchksmd_tlast)
     );
 
+    axis_switch_merge out_packet_switch
+    (
+        .aclk(axis_aclk),
+        .aresetn(axis_resetn),
 
+        .s_axis_tdata({ axis_udpchksmd_tdata,  axis_bypass_tdata}),
+        .s_axis_tvalid({axis_udpchksmd_tvalid, axis_bypass_tvalid}),
+        .s_axis_tuser({ axis_udpchksmd_tuser,  {(128-16)'('0), axis_bypass_tuser[15:0]}}),
+        .s_axis_tlast({ axis_udpchksmd_tlast,  axis_bypass_tlast}),
+        .s_axis_tkeep({ axis_udpchksmd_tkeep,  axis_bypass_tkeep}),
+        .s_axis_tready({axis_udpchksmd_tready, axis_bypass_tready}),
+        .s_req_suppress('0),
+
+        .m_axis_tdata (m_axis_phy_tdata),
+        .m_axis_tvalid(m_axis_phy_tvalid),
+        .m_axis_tuser (m_axis_phy_tuser),
+        .m_axis_tlast (m_axis_phy_tlast),
+        .m_axis_tkeep (m_axis_phy_tkeep),
+        .m_axis_tready(m_axis_phy_tready)
+
+    );
 endmodule

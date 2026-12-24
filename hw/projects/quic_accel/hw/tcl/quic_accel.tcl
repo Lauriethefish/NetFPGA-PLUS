@@ -392,6 +392,15 @@ set_property -dict [list \
 ] [get_ips axis_switch_0]
 set_property CONFIG.TDATA_NUM_BYTES ${datapath_width_byte} [get_ips axis_switch_0]
 
+create_ip -name axis_switch -vendor xilinx.com -library ip -version 1.1 -module_name axis_switch_merge
+set_property -dict [list \
+  CONFIG.ARB_ON_TLAST {1} \
+  CONFIG.HAS_TKEEP {1} \
+  CONFIG.HAS_TLAST {1} \
+  CONFIG.TUSER_WIDTH {128} \
+] [get_ips axis_switch_merge]
+set_property CONFIG.TDATA_NUM_BYTES ${datapath_width_byte} [get_ips axis_switch_merge]
+
 #Add a clock wizard
 create_ip -name clk_wiz -vendor xilinx.com -library ip -module_name clk_wiz_1
 if {[string match "${datapath_freq_mhz}" "200"]} {
@@ -489,6 +498,7 @@ read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/ip_header_calc.sv"
 read_verilog -sv "$::env(NF_DESIGN_DIR)/hw/hdl/axil_register_bank.sv"
 read_verilog -sv "$::env(NF_DESIGN_DIR)/hw/hdl/incoming_filter.sv"
 read_verilog -sv "$::env(NF_DESIGN_DIR)/hw/hdl/padder.sv"
+read_verilog -sv "$::env(NF_DESIGN_DIR)/hw/hdl/trailer_removal.sv"
 read_verilog -sv "$::env(NF_DESIGN_DIR)/hw/hdl/tx_datapath.sv"
 read_verilog -sv "$::env(NF_DESIGN_DIR)/hw/hdl/nf_datapath.sv"
 read_verilog -sv "$::env(NF_DESIGN_DIR)/hw/hdl/top_wrapper.sv"

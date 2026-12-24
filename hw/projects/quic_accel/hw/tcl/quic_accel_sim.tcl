@@ -352,6 +352,16 @@ set_property -dict [list \
   CONFIG.TUSER_WIDTH {128} \
 ] [get_ips axis_switch_0]
 set_property CONFIG.TDATA_NUM_BYTES ${datapath_width_byte} [get_ips axis_switch_0]
+
+create_ip -name axis_switch -vendor xilinx.com -library ip -version 1.1 -module_name axis_switch_merge
+set_property -dict [list \
+  CONFIG.ARB_ON_TLAST {1} \
+  CONFIG.HAS_TKEEP {1} \
+  CONFIG.HAS_TLAST {1} \
+  CONFIG.TUSER_WIDTH {128} \
+] [get_ips axis_switch_merge]
+set_property CONFIG.TDATA_NUM_BYTES ${datapath_width_byte} [get_ips axis_switch_merge]
+
 puts [get_files]
 
 read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/quic_1rtt_header_gen.sv"

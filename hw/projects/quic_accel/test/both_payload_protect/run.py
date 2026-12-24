@@ -42,6 +42,7 @@ import sys
 import os
 from scapy.layers.all import Ether, IP, TCP, UDP
 from scapy.all import *
+from packet_trailer import *
 
 conn = ('../connections/conn', [])
 nftest_init(sim_loop = ['nf0', 'nf1'], hw_config = [conn])
@@ -91,13 +92,9 @@ nftest_barrier()
 generate_testcases(pkts_send, pkts_expected, checksum=True,
                    use_sequential_packet_nums=True)
 
-# Add trailers to all sent packets indicating they are for offload.
-def build_trailer(for_encryption_offload=False, dcid_length=8):
-   return Padding([*([0x0] * 6), dcid_length, 1 if for_encryption_offload else 0])
-
 for (pkt, expected) in zip(pkts_send, pkts_expected):
    pkt_with_trailer = pkt / build_trailer(for_encryption_offload=True, dcid_length=8)
-
+   
    nftest_send_dma('nf0', pkt_with_trailer)
    nftest_expect_phy('nf0', expected)
 
