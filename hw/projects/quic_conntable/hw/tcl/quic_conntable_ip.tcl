@@ -36,6 +36,7 @@ set top quic_conntable_top
 set proj_dir ./synth
 set proj_dir ./project
 set public_repo_dir $::env(NFPLUS_FOLDER)/hw/lib/
+set projects_dir $::env(NFPLUS_FOLDER)/hw/projects
 set repo_dir ./ip_repo
 
 set device          $::env(DEVICE)
@@ -62,7 +63,7 @@ puts "Creating QUIC connection table IP"
 # set IP paths
 #####################################
 create_fileset -constrset -quiet constraints
-set ip_repos_list [list $public_repo_dir]
+set ip_repos_list [list $public_repo_dir $projects_dir]
 set_property ip_repo_paths ${ip_repos_list} [current_fileset]
 #####################################
 # Design Parameters on NF_DATAPATH
@@ -82,6 +83,7 @@ set hw_dir [file normalize [file join [file dirname [info script]] ..]]
 set top_module_file "$hw_dir/hdl/quic_conntable_top.v"
 set top_module_name quic_conntable_top
 
+read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/quic_conn_structs.sv"
 foreach rtl_dir [list [file join $hw_dir hdl]] {
     foreach rtl_file [lsort [glob -nocomplain -types f -directory $rtl_dir *.sv *.v *.vhd *.vhdl]] {
         switch -- [file extension $rtl_file] {

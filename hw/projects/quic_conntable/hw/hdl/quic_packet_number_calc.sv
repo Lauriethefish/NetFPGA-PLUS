@@ -10,7 +10,7 @@ module quic_packet_number_calc(
 
     wire [61:0] expected_pn = largest_pn + 1;
 
-    wire [4:0] pn_nbits = (packet_no_length + 1) * 8;
+    wire [5:0] pn_nbits = (packet_no_length + 1) * 8;
     wire [32:0] pn_win = 1 << pn_nbits;
     wire [31:0] pn_hwin = 32'(pn_win / 2);
     wire [31:0] pn_mask = 32'(pn_win - 1);

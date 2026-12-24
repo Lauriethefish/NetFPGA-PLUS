@@ -44,12 +44,10 @@ module nf_datapath #(
     //Slave AXI parameters
     parameter C_S_AXI_DATA_WIDTH    = 32,          
     parameter C_S_AXI_ADDR_WIDTH    = 32,          
-    parameter C_BASEADDR            = 32'h00000000,
 
     // Master AXI Stream Data Width
     parameter C_AXIS_DATA_WIDTH=512,
-    parameter C_AXIS_TUSER_WIDTH=128,
-    parameter NUM_QUEUES=5
+    parameter C_AXIS_TUSER_WIDTH=128
 ) (
     //Datapath clock
     input                                     axis_aclk,
@@ -79,85 +77,57 @@ module nf_datapath #(
 
     
     // Interface to and from DMA
-    input [C_AXIS_DATA_WIDTH - 1:0]         s_axis_dma_tdata,
-    input [((C_AXIS_DATA_WIDTH / 8)) - 1:0] s_axis_dma_tkeep,
-    input [C_AXIS_TUSER_WIDTH-1:0]          s_axis_dma_tuser,
+    input [C_AXIS_DATA_WIDTH - 1:0]           s_axis_dma_tdata,
+    input [((C_AXIS_DATA_WIDTH / 8)) - 1:0]   s_axis_dma_tkeep,
+    input [C_AXIS_TUSER_WIDTH-1:0]            s_axis_dma_tuser,
     input                                     s_axis_dma_tvalid,
     output                                    s_axis_dma_tready,
     input                                     s_axis_dma_tlast,
 
 
-    output [C_AXIS_DATA_WIDTH - 1:0]         m_axis_dma_tdata,
-    output [((C_AXIS_DATA_WIDTH / 8)) - 1:0] m_axis_dma_tkeep,
-    output [C_AXIS_TUSER_WIDTH-1:0]          m_axis_dma_tuser,
+    output [C_AXIS_DATA_WIDTH - 1:0]           m_axis_dma_tdata,
+    output [((C_AXIS_DATA_WIDTH / 8)) - 1:0]   m_axis_dma_tkeep,
+    output [C_AXIS_TUSER_WIDTH-1:0]            m_axis_dma_tuser,
     output                                     m_axis_dma_tvalid,
     input                                      m_axis_dma_tready,
     output                                     m_axis_dma_tlast,
 
     // Interface to and from Ethernet (CMAC)
-    input [C_AXIS_DATA_WIDTH - 1:0]         s_axis_phy_tdata_raw,
-    input [((C_AXIS_DATA_WIDTH / 8)) - 1:0] s_axis_phy_tkeep_raw,
-    input [C_AXIS_TUSER_WIDTH-1:0]          s_axis_phy_tuser_raw,
+    input [C_AXIS_DATA_WIDTH - 1:0]           s_axis_phy_tdata_raw,
+    input [((C_AXIS_DATA_WIDTH / 8)) - 1:0]   s_axis_phy_tkeep_raw,
+    input [C_AXIS_TUSER_WIDTH-1:0]            s_axis_phy_tuser_raw,
     input                                     s_axis_phy_tvalid_raw,
     output                                    s_axis_phy_tready_raw,
     input                                     s_axis_phy_tlast_raw,
 
 
-    output [C_AXIS_DATA_WIDTH - 1:0]         m_axis_phy_tdata_raw,
-    output [((C_AXIS_DATA_WIDTH / 8)) - 1:0] m_axis_phy_tkeep_raw,
-    output [C_AXIS_TUSER_WIDTH-1:0]          m_axis_phy_tuser_raw,
+    output [C_AXIS_DATA_WIDTH - 1:0]           m_axis_phy_tdata_raw,
+    output [((C_AXIS_DATA_WIDTH / 8)) - 1:0]   m_axis_phy_tkeep_raw,
+    output [C_AXIS_TUSER_WIDTH-1:0]            m_axis_phy_tuser_raw,
     output                                     m_axis_phy_tvalid_raw,
     input                                      m_axis_phy_tready_raw,
     output                                     m_axis_phy_tlast_raw
     );
 
-    // Offload input on TX path
-    wire [C_AXIS_DATA_WIDTH - 1:0]         s_axis_offload_tdata;
-    wire [((C_AXIS_DATA_WIDTH / 8)) - 1:0] s_axis_offload_tkeep;
-    wire [C_AXIS_TUSER_WIDTH-1:0]          s_axis_offload_tuser;
-    wire                                   s_axis_offload_tvalid;
-    wire                                   s_axis_offload_tready;
-    wire                                   s_axis_offload_tlast;
+    wire [31:0]   M_DBG_AXI_ARADDR , M_TX_DP_AXI_ARADDR ;
+    wire          M_DBG_AXI_ARREADY, M_TX_DP_AXI_ARREADY;
+    wire          M_DBG_AXI_ARVALID, M_TX_DP_AXI_ARVALID;
+    wire [31:0]   M_DBG_AXI_AWADDR , M_TX_DP_AXI_AWADDR ;
+    wire          M_DBG_AXI_AWREADY, M_TX_DP_AXI_AWREADY;
+    wire          M_DBG_AXI_AWVALID, M_TX_DP_AXI_AWVALID;
+    wire          M_DBG_AXI_BREADY , M_TX_DP_AXI_BREADY ;
+    wire [1:0]    M_DBG_AXI_BRESP  , M_TX_DP_AXI_BRESP  ;
+    wire          M_DBG_AXI_BVALID , M_TX_DP_AXI_BVALID ; 
+    wire [31:0]   M_DBG_AXI_RDATA  , M_TX_DP_AXI_RDATA  ;
+    wire          M_DBG_AXI_RREADY , M_TX_DP_AXI_RREADY ; 
+    wire [1:0]    M_DBG_AXI_RRESP  , M_TX_DP_AXI_RRESP  ;
+    wire          M_DBG_AXI_RVALID , M_TX_DP_AXI_RVALID ; 
+    wire [31:0]   M_DBG_AXI_WDATA  , M_TX_DP_AXI_WDATA  ;
+    wire          M_DBG_AXI_WREADY , M_TX_DP_AXI_WREADY ; 
+    wire [3:0]    M_DBG_AXI_WSTRB  , M_TX_DP_AXI_WSTRB  ;
+    wire          M_DBG_AXI_WVALID , M_TX_DP_AXI_WVALID ; 
 
-    // Packets bypassing the offload
-    wire [C_AXIS_DATA_WIDTH - 1:0]         s_axis_bypass_tdata;
-    wire [((C_AXIS_DATA_WIDTH / 8)) - 1:0] s_axis_bypass_tkeep;
-    wire [C_AXIS_TUSER_WIDTH-1:0]          s_axis_bypass_tuser;
-    wire                                   s_axis_bypass_tvalid;
-    wire                                   s_axis_bypass_tready;
-    wire                                   s_axis_bypass_tlast;
-
-    wire [C_AXIS_DATA_WIDTH - 1:0]         s_axis_tobe_padded_tdata;
-    wire [((C_AXIS_DATA_WIDTH / 8)) - 1:0] s_axis_tobe_padded_tkeep;
-    wire [C_AXIS_TUSER_WIDTH-1:0]          s_axis_tobe_padded_tuser;
-    wire                                   s_axis_tobe_padded_tvalid;
-    wire                                   s_axis_tobe_padded_tready;
-    wire                                   s_axis_tobe_padded_tlast;
-
-    // Packets post segmentation which need their checksum (re) calculating.
-    wire [C_AXIS_DATA_WIDTH - 1:0]         s_axis_tobe_ip_checksummed_tdata;
-    wire [((C_AXIS_DATA_WIDTH / 8)) - 1:0] s_axis_tobe_ip_checksummed_tkeep;
-    wire [C_AXIS_TUSER_WIDTH-1:0]          s_axis_tobe_ip_checksummed_tuser;
-    wire                                   s_axis_tobe_ip_checksummed_tvalid;
-    wire                                   s_axis_tobe_ip_checksummed_tready;
-    wire                                   s_axis_tobe_ip_checksummed_tlast;
-
-    wire [C_AXIS_DATA_WIDTH - 1:0]         s_axis_tobe_udp_checksummed_tdata;
-    wire [((C_AXIS_DATA_WIDTH / 8)) - 1:0] s_axis_tobe_udp_checksummed_tkeep;
-    wire [C_AXIS_TUSER_WIDTH-1:0]          s_axis_tobe_udp_checksummed_tuser;
-    wire                                   s_axis_tobe_udp_checksummed_tvalid;
-    wire                                   s_axis_tobe_udp_checksummed_tready;
-    wire                                   s_axis_tobe_udp_checksummed_tlast;
-
-    // Void everything bypassing the offload for now
-    // TODO
-    assign s_axis_bypass_tready = 1'b1;
-
-    // Register inputs and outputs to CMAC subsystem using SLR-crossing
-    // axis_register_slice.
-    // The CMAC subsystem has a high clock frequency so the interface to it
-    // needs to be as clean as possible.
-
+    // Physical interfaces after applying additional register slices
     wire [C_AXIS_DATA_WIDTH - 1:0]         s_axis_phy_tdata;
     wire [((C_AXIS_DATA_WIDTH / 8)) - 1:0] s_axis_phy_tkeep;
     wire [C_AXIS_TUSER_WIDTH-1:0]          s_axis_phy_tuser;
@@ -172,7 +142,13 @@ module nf_datapath #(
     wire                                   m_axis_phy_tready;
     wire                                   m_axis_phy_tlast;
 
-    axis_register_slice_1 out_reg_slice (
+    /// Register slices on input and output
+    // Use: Break long timing paths, and also provide enough pipeline stages
+    // for data to make it all the way across the FPGA (noting that the CMAC
+    // is in SLR0, and the DMA is in SLR2.). The register slice used is specifically
+    // configured for AXI crossings.
+
+    axis_register_slice_narrow out_reg_slice (
         .aclk(axis_aclk),
         .aresetn(axis_resetn),
         .m_axis_tvalid(s_axis_phy_tvalid),
@@ -189,7 +165,7 @@ module nf_datapath #(
         .s_axis_tuser (s_axis_phy_tuser_raw)
     );
 
-    axis_register_slice_1 in_reg_slice (
+    axis_register_slice_narrow in_reg_slice (
         .aclk(axis_aclk),
         .aresetn(axis_resetn),
         .m_axis_tvalid(m_axis_phy_tvalid_raw),
@@ -205,15 +181,8 @@ module nf_datapath #(
         .s_axis_tlast (m_axis_phy_tlast),
         .s_axis_tuser (m_axis_phy_tuser)
     );
-   
-    // Connect physical transmission through the udp checksum setter IP
-   /*
-    assign m_axis_phy_tdata = s_axis_dma_tdata;
-    assign m_axis_phy_tkeep = s_axis_dma_tkeep;
-    assign m_axis_phy_tuser = s_axis_dma_tuser;
-    assign m_axis_phy_tvalid = s_axis_dma_tvalid;
-    assign m_axis_phy_tlast = s_axis_dma_tlast;
-    assign s_axis_dma_tready = m_axis_phy_tready;*/
+
+    /// RX datapath: currently no processingm_axis_phy_tdata
 
     assign m_axis_dma_tdata = s_axis_phy_tdata;
     assign m_axis_dma_tkeep = s_axis_phy_tkeep;
@@ -221,166 +190,107 @@ module nf_datapath #(
     assign m_axis_dma_tvalid = s_axis_phy_tvalid;
     assign m_axis_dma_tlast = s_axis_phy_tlast;
     assign s_axis_phy_tready = m_axis_dma_tready;
+
+    axi_crossbar_dp u_interconnect(
+		.aclk          (axi_aclk),
+		.aresetn       (axi_resetn),
+        // Address width for datapath is only 16 bits, so remove more significant
+        // bits to give base address of 0.
+		.s_axi_awaddr  ({16'b0, S_AXI_AWADDR[15:0]}),
+        .s_axi_araddr  ({16'b0, S_AXI_ARADDR[15:0]}),
+		.s_axi_awprot  (3'b010),
+		.s_axi_awvalid (S_AXI_AWVALID),
+		.s_axi_awready (S_AXI_AWREADY),
+		.s_axi_wdata   (S_AXI_WDATA  ),
+		.s_axi_wstrb   (S_AXI_WSTRB),
+		.s_axi_wvalid  (S_AXI_WVALID ),
+		.s_axi_wready  (S_AXI_WREADY ),
+		.s_axi_bresp   (S_AXI_BRESP  ),
+		.s_axi_bvalid  (S_AXI_BVALID ),
+		.s_axi_bready  (S_AXI_BREADY ),
+		.s_axi_arprot  (3'b010),
+		.s_axi_arvalid (S_AXI_ARVALID ),
+		.s_axi_arready (S_AXI_ARREADY ),
+		.s_axi_rdata   (S_AXI_RDATA   ),
+		.s_axi_rresp   (S_AXI_RRESP   ),
+		.s_axi_rvalid  (S_AXI_RVALID  ),
+		.s_axi_rready  (S_AXI_RREADY  ),
+		.m_axi_awprot  (),
+		.m_axi_awaddr  ({M_TX_DP_AXI_AWADDR ,      M_DBG_AXI_AWADDR}),
+		.m_axi_awvalid ({M_TX_DP_AXI_AWVALID,      M_DBG_AXI_AWVALID}),
+		.m_axi_awready ({M_TX_DP_AXI_AWREADY,      M_DBG_AXI_AWREADY}),
+		.m_axi_wdata   ({M_TX_DP_AXI_WDATA  ,      M_DBG_AXI_WDATA  }),
+		.m_axi_wstrb   ({M_TX_DP_AXI_WSTRB  ,      M_DBG_AXI_WSTRB  }),
+		.m_axi_wvalid  ({M_TX_DP_AXI_WVALID ,      M_DBG_AXI_WVALID }),
+		.m_axi_wready  ({M_TX_DP_AXI_WREADY ,      M_DBG_AXI_WREADY }),
+		.m_axi_bresp   ({M_TX_DP_AXI_BRESP  ,      M_DBG_AXI_BRESP  }),
+		.m_axi_bvalid  ({M_TX_DP_AXI_BVALID ,      M_DBG_AXI_BVALID }),
+		.m_axi_bready  ({M_TX_DP_AXI_BREADY ,      M_DBG_AXI_BREADY }),
+		.m_axi_araddr  ({M_TX_DP_AXI_ARADDR ,      M_DBG_AXI_ARADDR }),
+		.m_axi_arvalid ({M_TX_DP_AXI_ARVALID,      M_DBG_AXI_ARVALID}),
+		.m_axi_arready ({M_TX_DP_AXI_ARREADY,      M_DBG_AXI_ARREADY}),
+		.m_axi_rdata   ({M_TX_DP_AXI_RDATA  ,      M_DBG_AXI_RDATA  }),
+		.m_axi_rresp   ({M_TX_DP_AXI_RRESP  ,      M_DBG_AXI_RRESP  }),
+		.m_axi_rvalid  ({M_TX_DP_AXI_RVALID ,      M_DBG_AXI_RVALID }),
+		.m_axi_rready  ({M_TX_DP_AXI_RREADY ,      M_DBG_AXI_RREADY }),
+		.m_axi_arprot  ()
+	);
     
 
-    reg is_new_packet;
-    reg can_offload_last_from_dma;
-    wire can_offload_new_from_dma;
-    incoming_filter
-    #(
-        .C_AXIS_DATA_WIDTH(512),
-        .C_AXIS_TUSER_WIDTH(128)
-    )
-    offload_filter (
-        .s_axis_tdata(s_axis_dma_tdata),
-        .s_axis_tuser(s_axis_dma_tuser),
-        
-        .is_offloadable(can_offload_new_from_dma)
-    );
-
-    wire can_offload_from_dma;
-    assign can_offload_from_dma = is_new_packet ? can_offload_new_from_dma : can_offload_last_from_dma;
-    
-    always_ff @(posedge axis_aclk) begin
-        if(!axi_resetn) begin
-            is_new_packet <= 1'b1;
-        end else begin
-            if(s_axis_dma_tvalid && s_axis_dma_tready) begin
-                is_new_packet <= s_axis_dma_tlast;
-                can_offload_last_from_dma <= can_offload_from_dma;
-            end
-        end
-    end
-
-    axis_switch_0 inc_packet_switch
-    (
-        .aclk(axis_aclk),
-        .aresetn(axis_resetn),
-        .s_axis_tdata (s_axis_dma_tdata),
-        .s_axis_tvalid(s_axis_dma_tvalid),
-        .s_axis_tuser (s_axis_dma_tuser),
-        .s_axis_tlast (s_axis_dma_tlast),
-        .s_axis_tkeep (s_axis_dma_tkeep),
-        .s_axis_tready(s_axis_dma_tready),
-        .s_axis_tdest(can_offload_from_dma),
-
-        .m_axis_tdata({s_axis_offload_tdata, s_axis_bypass_tdata}),
-        .m_axis_tvalid({s_axis_offload_tvalid, s_axis_bypass_tvalid}),
-        .m_axis_tuser({s_axis_offload_tuser, s_axis_bypass_tuser}),
-        .m_axis_tlast({s_axis_offload_tlast, s_axis_bypass_tlast}),
-        .m_axis_tkeep({s_axis_offload_tkeep, s_axis_bypass_tkeep}),
-        .m_axis_tready({s_axis_offload_tready, s_axis_bypass_tready})
-    );
-
-    // Instantiate encryption IP
-	quic_encrypt encrypt
-    (
-      .axis_aclk(axis_aclk),
-      .axis_resetn(axis_resetn), 
-      
-      .s_axis_tdata (s_axis_offload_tdata), 
-      .s_axis_tkeep (s_axis_offload_tkeep), 
-      .s_axis_tuser (s_axis_offload_tuser), 
-      .s_axis_tvalid(s_axis_offload_tvalid),
-      .s_axis_tready(s_axis_offload_tready), 
-      .s_axis_tlast (s_axis_offload_tlast),
-      .m_axis_tdata (s_axis_tobe_padded_tdata), 
-      .m_axis_tkeep (s_axis_tobe_padded_tkeep), 
-      .m_axis_tuser (s_axis_tobe_padded_tuser), 
-      .m_axis_tvalid(s_axis_tobe_padded_tvalid), 
-      .m_axis_tready(s_axis_tobe_padded_tready), 
-      .m_axis_tlast (s_axis_tobe_padded_tlast)
-    );
-
-    padder #(
+    /// TX datapath:
+    tx_datapath #(
+        .C_S_AXI_DATA_WIDTH(C_S_AXI_DATA_WIDTH),
+        .C_S_AXI_ADDR_WIDTH(C_S_AXI_ADDR_WIDTH),
         .C_AXIS_DATA_WIDTH (C_AXIS_DATA_WIDTH),
         .C_AXIS_TUSER_WIDTH(C_AXIS_TUSER_WIDTH)
-     ) padder (
-        .axis_aclk    (axis_aclk),
-        .axis_resetn  (axis_resetn),
-        .s_axis_tdata (s_axis_tobe_padded_tdata),
-        .s_axis_tkeep (s_axis_tobe_padded_tkeep),
-        .s_axis_tuser (s_axis_tobe_padded_tuser),
-        .s_axis_tvalid(s_axis_tobe_padded_tvalid),
-        .s_axis_tready(s_axis_tobe_padded_tready),
-        .s_axis_tlast (s_axis_tobe_padded_tlast),
-        .m_axis_tdata (s_axis_tobe_ip_checksummed_tdata),
-        .m_axis_tkeep (s_axis_tobe_ip_checksummed_tkeep),
-        .m_axis_tuser (s_axis_tobe_ip_checksummed_tuser),
-        .m_axis_tvalid(s_axis_tobe_ip_checksummed_tvalid),
-        .m_axis_tready(s_axis_tobe_ip_checksummed_tready),
-        .m_axis_tlast (s_axis_tobe_ip_checksummed_tlast)
+     ) tx_datapath (
+        .axis_aclk            (axis_aclk),
+        .axis_resetn          (axis_resetn),
+        // Address width for this AXI interface is only 12, so remove more sig
+        // -nificant bits to bring the base address back to 0.
+        .S_AXI_AWADDR         ({20'b0, M_TX_DP_AXI_AWADDR[11:0]}),
+        .S_AXI_ARADDR         ({20'b0, M_TX_DP_AXI_ARADDR[11:0]}),
+        .S_AXI_AWVALID        (M_TX_DP_AXI_AWVALID),
+        .S_AXI_WDATA          (M_TX_DP_AXI_WDATA),
+        .S_AXI_WSTRB          (M_TX_DP_AXI_WSTRB),
+        .S_AXI_WVALID         (M_TX_DP_AXI_WVALID),
+        .S_AXI_BREADY         (M_TX_DP_AXI_BREADY),
+        .S_AXI_ARVALID        (M_TX_DP_AXI_ARVALID),
+        .S_AXI_RREADY         (M_TX_DP_AXI_RREADY),
+        .S_AXI_ARREADY        (M_TX_DP_AXI_ARREADY),
+        .S_AXI_RDATA          (M_TX_DP_AXI_RDATA),
+        .S_AXI_RRESP          (M_TX_DP_AXI_RRESP),
+        .S_AXI_RVALID         (M_TX_DP_AXI_RVALID),
+        .S_AXI_WREADY         (M_TX_DP_AXI_WREADY),
+        .S_AXI_BRESP          (M_TX_DP_AXI_BRESP),
+        .S_AXI_BVALID         (M_TX_DP_AXI_BVALID),
+        .S_AXI_AWREADY        (M_TX_DP_AXI_AWREADY),
+        .s_axis_dma_tdata     (s_axis_dma_tdata),
+        .s_axis_dma_tkeep     (s_axis_dma_tkeep),
+        .s_axis_dma_tuser     (s_axis_dma_tuser),
+        .s_axis_dma_tvalid    (s_axis_dma_tvalid),
+        .s_axis_dma_tready    (s_axis_dma_tready),
+        .s_axis_dma_tlast     (s_axis_dma_tlast),
+        .m_axis_phy_tdata     (m_axis_phy_tdata),
+        .m_axis_phy_tkeep     (m_axis_phy_tkeep),
+        .m_axis_phy_tuser     (m_axis_phy_tuser),
+        .m_axis_phy_tvalid    (m_axis_phy_tvalid),
+        .m_axis_phy_tready    (m_axis_phy_tready),
+        .m_axis_phy_tlast     (m_axis_phy_tlast)
     );
 
-    ip_header_calc header_calc
-    (
-        .axis_aclk(axis_aclk),
-        .axis_resetn(axis_resetn),
+    /// Debugging registers
 
-        .m_axis_tdata (s_axis_tobe_udp_checksummed_tdata),
-        .m_axis_tkeep (s_axis_tobe_udp_checksummed_tkeep),
-        .m_axis_tuser (s_axis_tobe_udp_checksummed_tuser),
-        .m_axis_tvalid(s_axis_tobe_udp_checksummed_tvalid),
-        .m_axis_tready(s_axis_tobe_udp_checksummed_tready),
-        .m_axis_tlast (s_axis_tobe_udp_checksummed_tlast),
-
-        .s_axis_tdata (s_axis_tobe_ip_checksummed_tdata),
-        .s_axis_tkeep (s_axis_tobe_ip_checksummed_tkeep),
-        .s_axis_tuser (s_axis_tobe_ip_checksummed_tuser),
-        .s_axis_tvalid(s_axis_tobe_ip_checksummed_tvalid),
-        .s_axis_tready(s_axis_tobe_ip_checksummed_tready),
-        .s_axis_tlast (s_axis_tobe_ip_checksummed_tlast)
-    );
-    
-    udp_checksum_setter_ip
-    set_checksum
-    (
-      .axis_aclk(axis_aclk), 
-      .axis_resetn(axis_resetn), 
-      
-      .s_axis_tdata (s_axis_tobe_udp_checksummed_tdata), 
-      .s_axis_tkeep (s_axis_tobe_udp_checksummed_tkeep), 
-      .s_axis_tuser (s_axis_tobe_udp_checksummed_tuser), 
-      .s_axis_tvalid(s_axis_tobe_udp_checksummed_tvalid),
-      .s_axis_tready(s_axis_tobe_udp_checksummed_tready), 
-      .s_axis_tlast (s_axis_tobe_udp_checksummed_tlast),
-
-      .m_axis_tdata (m_axis_phy_tdata), 
-      .m_axis_tkeep (m_axis_phy_tkeep), 
-      .m_axis_tuser (m_axis_phy_tuser), 
-      .m_axis_tvalid(m_axis_phy_tvalid), 
-      .m_axis_tready(m_axis_phy_tready), 
-      .m_axis_tlast (m_axis_phy_tlast)
-    );
-
-    reg [31:0] num_packets_rx;
-    reg [31:0] num_packets_tx;
     reg [31:0] num_packets_rx_raw;
     reg [31:0] num_packets_tx_raw;
-    reg [31:0] num_packets_tx_tvalid;
 
     always_ff @(posedge axis_aclk) begin
         if(!axis_resetn) begin
-            num_packets_rx <= 0;
-            num_packets_tx <= 0;
             num_packets_rx_raw <= 0;
             num_packets_tx_raw <= 0;
-            num_packets_tx_tvalid <= 0;
         end else begin
-            if(s_axis_phy_tvalid && s_axis_phy_tready && s_axis_phy_tlast) begin
-                num_packets_rx <= num_packets_rx + 1;
-            end
-
             if(s_axis_phy_tvalid_raw && s_axis_phy_tready_raw && s_axis_phy_tlast_raw) begin
                 num_packets_rx_raw <= num_packets_rx_raw + 1;
-            end
-
-            if(s_axis_dma_tvalid && s_axis_dma_tready && s_axis_dma_tlast) begin
-                num_packets_tx <= num_packets_tx + 1;
-            end
-
-            if(s_axis_dma_tvalid) begin
-                num_packets_tx_tvalid <= num_packets_tx_tvalid + 1;
             end
 
             if(m_axis_phy_tvalid_raw && m_axis_phy_tready_raw && m_axis_phy_tlast_raw) begin
@@ -389,18 +299,15 @@ module nf_datapath #(
         end
     end
 
-    wire [31:0] reg_read_values[6];
-    // Debug value to check the memory map is correct
+    wire [31:0] reg_read_values[3];
+    // Debug value to check the memory map is correct.
     assign reg_read_values[0] = 32'hffdafafa; // 0x0
-    assign reg_read_values[1] = num_packets_tx; // 0x4
-    assign reg_read_values[2] = num_packets_rx; // 0x8
-    assign reg_read_values[3] = num_packets_tx_raw; // 0xC
-    assign reg_read_values[4] = num_packets_rx_raw; // 0x10
-    assign reg_read_values[5] = num_packets_tx_tvalid; // 0x14
+    assign reg_read_values[1] = num_packets_tx_raw; // 0x4
+    assign reg_read_values[2] = num_packets_rx_raw; // 0x8
 
     axil_register_bank 
     #(
-        .NUM_REGISTERS(6)
+        .NUM_REGISTERS(3)
     )
     axil_regs
     (
@@ -414,23 +321,23 @@ module nf_datapath #(
 
         .S_AXI_ACLK(axi_aclk),
         .S_AXI_ARESETN(axi_resetn),
-        .S_AXI_AWADDR (S_AXI_AWADDR),
-        .S_AXI_AWVALID(S_AXI_AWVALID),
-        .S_AXI_WDATA  (S_AXI_WDATA),
-        .S_AXI_WSTRB  (S_AXI_WSTRB),
-        .S_AXI_WVALID (S_AXI_WVALID),
-        .S_AXI_BREADY (S_AXI_BREADY),
-        .S_AXI_ARADDR (S_AXI_ARADDR),
-        .S_AXI_ARVALID(S_AXI_ARVALID),
-        .S_AXI_RREADY (S_AXI_RREADY),
-        .S_AXI_ARREADY(S_AXI_ARREADY),
-        .S_AXI_RDATA  (S_AXI_RDATA),
-        .S_AXI_RRESP  (S_AXI_RRESP),
-        .S_AXI_RVALID (S_AXI_RVALID),
-        .S_AXI_WREADY (S_AXI_WREADY),
-        .S_AXI_BRESP  (S_AXI_BRESP),
-        .S_AXI_BVALID (S_AXI_BVALID),
-        .S_AXI_AWREADY(S_AXI_AWREADY)
+        .S_AXI_AWADDR (M_DBG_AXI_AWADDR),
+        .S_AXI_AWVALID(M_DBG_AXI_AWVALID),
+        .S_AXI_WDATA  (M_DBG_AXI_WDATA),
+        .S_AXI_WSTRB  (M_DBG_AXI_WSTRB),
+        .S_AXI_WVALID (M_DBG_AXI_WVALID),
+        .S_AXI_BREADY (M_DBG_AXI_BREADY),
+        .S_AXI_ARADDR (M_DBG_AXI_ARADDR),
+        .S_AXI_ARVALID(M_DBG_AXI_ARVALID),
+        .S_AXI_RREADY (M_DBG_AXI_RREADY),
+        .S_AXI_ARREADY(M_DBG_AXI_ARREADY),
+        .S_AXI_RDATA  (M_DBG_AXI_RDATA),
+        .S_AXI_RRESP  (M_DBG_AXI_RRESP),
+        .S_AXI_RVALID (M_DBG_AXI_RVALID),
+        .S_AXI_WREADY (M_DBG_AXI_WREADY),
+        .S_AXI_BRESP  (M_DBG_AXI_BRESP),
+        .S_AXI_BVALID (M_DBG_AXI_BVALID),
+        .S_AXI_AWREADY(M_DBG_AXI_AWREADY)
     );
     
 endmodule

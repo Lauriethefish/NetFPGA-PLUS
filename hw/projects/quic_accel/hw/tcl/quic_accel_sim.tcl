@@ -76,6 +76,12 @@ set_property generate_synth_checkpoint false [get_files quic_encrypt_ip.xci]
 reset_target all [get_ips quic_encrypt_ip]
 generate_target all [get_ips quic_encrypt_ip]
 
+# QUIC crypto parameter fetching
+create_ip -name quic_param_fetch -vendor NetFPGA -library NetFPGA -module_name quic_param_fetch_ip
+set_property generate_synth_checkpoint false [get_files quic_param_fetch_ip.xci]
+reset_target all [get_ips quic_param_fetch_ip]
+generate_target all [get_ips quic_param_fetch_ip]
+
 create_ip -name nf_mac_attachment -vendor NetFPGA -library NetFPGA -module_name nf_mac_attachment_ip
 set_property CONFIG.C_M_AXIS_DATA_WIDTH ${datapath_width_bit} [get_ips nf_mac_attachment_ip]
 set_property CONFIG.C_S_AXIS_DATA_WIDTH ${datapath_width_bit} [get_ips nf_mac_attachment_ip]
@@ -142,21 +148,33 @@ set_property -dict [list CONFIG.STIM_FILE $::env(NF_DESIGN_DIR)/test/reg_stim.ax
 reset_target all [get_ips axi_sim_transactor_ip]
 generate_target all [get_ips axi_sim_transactor_ip]
 
-puts $datapath_width_byte
+# TODO: The tuser widths here are hardcoded
 
-# TODO: The tuser width here is hardcoded
-create_ip -name axis_register_slice -vendor xilinx.com -library ip -version 1.1 -module_name axis_register_slice_1
+# AXI register slice configured for SLR crossings (although this is the sim build so timing doesn't matter.)
+create_ip -name axis_register_slice -vendor xilinx.com -library ip -version 1.1 -module_name axis_register_slice_narrow
 
-set_property CONFIG.HAS_TKEEP 1 [get_ips axis_register_slice_1]
-set_property CONFIG.HAS_TLAST 1 [get_ips axis_register_slice_1]
-set_property CONFIG.REG_CONFIG 12 [get_ips axis_register_slice_1]
-set_property CONFIG.TDATA_NUM_BYTES ${datapath_width_byte} [get_ips axis_register_slice_1]
-set_property CONFIG.TUSER_WIDTH 128 [get_ips axis_register_slice_1]
+set_property CONFIG.HAS_TKEEP 1 [get_ips axis_register_slice_narrow]
+set_property CONFIG.HAS_TLAST 1 [get_ips axis_register_slice_narrow]
+set_property CONFIG.REG_CONFIG 12 [get_ips axis_register_slice_narrow]
+set_property CONFIG.TDATA_NUM_BYTES ${datapath_width_byte} [get_ips axis_register_slice_narrow]
+set_property CONFIG.TUSER_WIDTH 128 [get_ips axis_register_slice_narrow]
 
+# AXI register slice configured with standard double-register (skid buffer)
+# and 512-bit tuser (in order to fit sideband headers).
+create_ip -name axis_register_slice -vendor xilinx.com -library ip -version 1.1 -module_name axis_register_slice_wide
 
-create_ip -name axi_crossbar -vendor xilinx.com -library ip -module_name axi_crossbar_0
+set_property CONFIG.HAS_TKEEP 1 [get_ips axis_register_slice_wide]
+set_property CONFIG.HAS_TLAST 1 [get_ips axis_register_slice_wide]
+set_property CONFIG.REG_CONFIG 8 [get_ips axis_register_slice_wide]
+set_property CONFIG.TDATA_NUM_BYTES ${datapath_width_byte} [get_ips axis_register_slice_wide]
+set_property CONFIG.TUSER_WIDTH 512 [get_ips axis_register_slice_wide]
+
+# Simulation only crossbar which connects the two datapaths and the
+# MAC attachments.
+# Mimicks the memory map of the open-nic-shell
+create_ip -name axi_crossbar -vendor xilinx.com -library ip -module_name axi_crossbar_sim
 set_property -dict [list \
-CONFIG.NUM_MI {4}                            \
+CONFIG.NUM_MI {6}                            \
 CONFIG.PROTOCOL {AXI4LITE}                   \
 CONFIG.CONNECTIVITY_MODE {SASD}              \
 CONFIG.R_REGISTER {1}                        \
@@ -229,18 +247,100 @@ CONFIG.M00_A00_ADDR_WIDTH {16}               \
 CONFIG.M01_A00_ADDR_WIDTH {16}               \
 CONFIG.M02_A00_ADDR_WIDTH {16}               \
 CONFIG.M03_A00_ADDR_WIDTH {16}               \
+CONFIG.M04_A00_ADDR_WIDTH {16}               \
+CONFIG.M05_A00_ADDR_WIDTH {16}               \
 CONFIG.M00_A00_BASE_ADDR {0x0000000000200000}\
 CONFIG.M01_A00_BASE_ADDR {0x0000000000210000}\
 CONFIG.M02_A00_BASE_ADDR {0x0000000000130000}\
 CONFIG.M03_A00_BASE_ADDR {0x0000000000140000}\
 CONFIG.M04_A00_BASE_ADDR {0x0000000000100000}\
-CONFIG.M05_A00_BASE_ADDR {0x0000000000110000}] [get_ips axi_crossbar_0]
-set_property generate_synth_checkpoint false [get_files axi_crossbar_0.xci]
-reset_target all [get_ips axi_crossbar_0]
-generate_target all [get_ips axi_crossbar_0]
-set_property generate_synth_checkpoint false [get_files axi_crossbar_0.xci]
-reset_target all [get_ips axi_crossbar_0]
-generate_target all [get_ips axi_crossbar_0]
+CONFIG.M05_A00_BASE_ADDR {0x0000000000110000}] [get_ips axi_crossbar_sim]
+set_property generate_synth_checkpoint false [get_files axi_crossbar_sim.xci]
+reset_target all [get_ips axi_crossbar_sim]
+generate_target all [get_ips axi_crossbar_sim]
+
+# Crossbar used within the datapath to connect the debug registers with
+# the connection parameters IP.
+create_ip -name axi_crossbar -vendor xilinx.com -library ip -module_name axi_crossbar_dp
+set_property -dict [list \
+CONFIG.NUM_MI {2}                            \
+CONFIG.PROTOCOL {AXI4LITE}                   \
+CONFIG.CONNECTIVITY_MODE {SASD}              \
+CONFIG.R_REGISTER {1}                        \
+CONFIG.S00_WRITE_ACCEPTANCE {1}              \
+CONFIG.S01_WRITE_ACCEPTANCE {1}              \
+CONFIG.S02_WRITE_ACCEPTANCE {1}              \
+CONFIG.S03_WRITE_ACCEPTANCE {1}              \
+CONFIG.S04_WRITE_ACCEPTANCE {1}              \
+CONFIG.S05_WRITE_ACCEPTANCE {1}              \
+CONFIG.S06_WRITE_ACCEPTANCE {1}              \
+CONFIG.S07_WRITE_ACCEPTANCE {1}              \
+CONFIG.S08_WRITE_ACCEPTANCE {1}              \
+CONFIG.S09_WRITE_ACCEPTANCE {1}              \
+CONFIG.S10_WRITE_ACCEPTANCE {1}              \
+CONFIG.S11_WRITE_ACCEPTANCE {1}              \
+CONFIG.S12_WRITE_ACCEPTANCE {1}              \
+CONFIG.S13_WRITE_ACCEPTANCE {1}              \
+CONFIG.S14_WRITE_ACCEPTANCE {1}              \
+CONFIG.S15_WRITE_ACCEPTANCE {1}              \
+CONFIG.S00_READ_ACCEPTANCE {1}               \
+CONFIG.S01_READ_ACCEPTANCE {1}               \
+CONFIG.S02_READ_ACCEPTANCE {1}               \
+CONFIG.S03_READ_ACCEPTANCE {1}               \
+CONFIG.S04_READ_ACCEPTANCE {1}               \
+CONFIG.S05_READ_ACCEPTANCE {1}               \
+CONFIG.S06_READ_ACCEPTANCE {1}               \
+CONFIG.S07_READ_ACCEPTANCE {1}               \
+CONFIG.S08_READ_ACCEPTANCE {1}               \
+CONFIG.S09_READ_ACCEPTANCE {1}               \
+CONFIG.S10_READ_ACCEPTANCE {1}               \
+CONFIG.S11_READ_ACCEPTANCE {1}               \
+CONFIG.S12_READ_ACCEPTANCE {1}               \
+CONFIG.S13_READ_ACCEPTANCE {1}               \
+CONFIG.S14_READ_ACCEPTANCE {1}               \
+CONFIG.S15_READ_ACCEPTANCE {1}               \
+CONFIG.M00_WRITE_ISSUING {1}                 \
+CONFIG.M01_WRITE_ISSUING {1}                 \
+CONFIG.M02_WRITE_ISSUING {1}                 \
+CONFIG.M03_WRITE_ISSUING {1}                 \
+CONFIG.M04_WRITE_ISSUING {1}                 \
+CONFIG.M05_WRITE_ISSUING {1}                 \
+CONFIG.M06_WRITE_ISSUING {1}                 \
+CONFIG.M07_WRITE_ISSUING {1}                 \
+CONFIG.M08_WRITE_ISSUING {1}                 \
+CONFIG.M09_WRITE_ISSUING {1}                 \
+CONFIG.M10_WRITE_ISSUING {1}                 \
+CONFIG.M11_WRITE_ISSUING {1}                 \
+CONFIG.M12_WRITE_ISSUING {1}                 \
+CONFIG.M13_WRITE_ISSUING {1}                 \
+CONFIG.M14_WRITE_ISSUING {1}                 \
+CONFIG.M15_WRITE_ISSUING {1}                 \
+CONFIG.M00_READ_ISSUING {1}                  \
+CONFIG.M01_READ_ISSUING {1}                  \
+CONFIG.M02_READ_ISSUING {1}                  \
+CONFIG.M03_READ_ISSUING {1}                  \
+CONFIG.M04_READ_ISSUING {1}                  \
+CONFIG.M05_READ_ISSUING {1}                  \
+CONFIG.M06_READ_ISSUING {1}                  \
+CONFIG.M07_READ_ISSUING {1}                  \
+CONFIG.M08_READ_ISSUING {1}                  \
+CONFIG.M09_READ_ISSUING {1}                  \
+CONFIG.M10_READ_ISSUING {1}                  \
+CONFIG.M11_READ_ISSUING {1}                  \
+CONFIG.M12_READ_ISSUING {1}                  \
+CONFIG.M13_READ_ISSUING {1}                  \
+CONFIG.M14_READ_ISSUING {1}                  \
+CONFIG.M15_READ_ISSUING {1}                  \
+CONFIG.S00_SINGLE_THREAD {1}                 \
+CONFIG.M00_A00_ADDR_WIDTH {12}               \
+CONFIG.M01_A00_ADDR_WIDTH {12}               \
+CONFIG.M00_A00_BASE_ADDR {0x0000000000000000}\
+CONFIG.M01_A00_BASE_ADDR {0x0000000000001000}] [get_ips axi_crossbar_dp]
+set_property generate_synth_checkpoint false [get_files axi_crossbar_dp.xci]
+reset_target all [get_ips axi_crossbar_dp]
+generate_target all [get_ips axi_crossbar_dp]
+
+
 
 create_ip -name axis_switch -vendor xilinx.com -library ip -version 1.1 -module_name axis_switch_0
 set_property -dict [list \
@@ -252,8 +352,13 @@ set_property -dict [list \
   CONFIG.TUSER_WIDTH {128} \
 ] [get_ips axis_switch_0]
 set_property CONFIG.TDATA_NUM_BYTES ${datapath_width_byte} [get_ips axis_switch_0]
+puts [get_files]
 
-
+read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/quic_1rtt_header_gen.sv"
+read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/header_reconstructor.sv"
+read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/header_extractor.sv"
+read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/take_start_buf.sv"
+read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/add_start_buf.sv"
 read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/ip_header_calc.sv"
 # Discover local production RTL relative to this script. Shared dependencies
 # remain explicit; simulation wrappers live separately under hw/sim.
@@ -284,7 +389,7 @@ update_compile_order -fileset sim_1
 
 unset env(PYTHONPATH)
 unset env(PYTHONHOME)
-set env(PYTHONPATH) ".:$::env(NFPLUS_FOLDER)/tools/scripts/:$::env(NFPLUS_FOLDER)/tools/scripts/NFTest"
+set env(PYTHONPATH) ".:$::env(NFPLUS_FOLDER)/tools/scripts/:$::env(NFPLUS_FOLDER)/tools/scripts/NFTest:$::env(NFPLUS_FOLDER)/hw/projects/quic_param_fetch/test"
 set output [exec $::env(PYTHON_BNRY) $::env(NF_DESIGN_DIR)/test/${test_name}/run.py]
 puts $output
 

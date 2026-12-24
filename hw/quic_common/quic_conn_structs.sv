@@ -1,5 +1,3 @@
-import inter_structs::*;
-
 package quic_conn_structs;
     localparam CRYPTO_KEY_SIZE=128;
     localparam CRYPTO_NONCE_SIZE=12*8;
