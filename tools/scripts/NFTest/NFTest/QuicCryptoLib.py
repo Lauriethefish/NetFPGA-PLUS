@@ -13,14 +13,20 @@ nonce_size = 12 # in bytes
 key = 4
 nonce = 5
 
+# Called to override the key and nonce being used for encryption with another one
+# For example, once connection parameters are set up, the key/nonce from the
+# correct connection should be used, instead of the default from quic_encrypt
+def override_key(ov_key, ov_nonce):
+    global key, nonce
+    key = ov_key
+    nonce = ov_nonce
+
 # set parameters
 SA = "aa:bb:cc:dd:ee:ff"
 DA = "00:ca:fe:00:00:00"
 TTL = 64
 DST_IP = "192.168.1.1"
 SRC_IP = "192.168.0.1"
-
-key_bytes = key.to_bytes(key_size, 'big')
 
 def format_16_byte_chunks(b):
     num_chunks = (len(b)+15)//16
@@ -35,6 +41,8 @@ def format_16_byte_chunks(b):
 # (may have other layers on top, which are ignored)
 # Returns the packet with protected payload
 def protect_quic_payload(packet, packet_no, invalid_tag=False):
+    key_bytes = key.to_bytes(key_size, 'big')
+
     gcm = AESGCM(key_bytes)
     quic_packet = packet[QUIC]
     parent_layers = packet.copy()
@@ -79,10 +87,13 @@ extra_lengths = [0, 1, 2, 3, 4, 5, -1, -2, -3, -4, -5]
 # Generates the testcases for QUIC packet encryption
 # Expected packets will have a checksum of 0 unless checksum is set.
 def generate_testcases(pkts_sent, pkts_expected, checksum=False, num_random_lengths=800,
-    decryption=False, insert_invalid_tags=False):
+    decryption=False, insert_invalid_tags=False, use_sequential_packet_nums=False):
     for i in range(0, num_random_lengths+len(extra_lengths)):
         random.seed(i)
-        packet_no = random.randint(0, 2**32-1)
+        if use_sequential_packet_nums:
+            packet_no = i
+        else:
+            packet_no = random.randint(0, 2**32-1)
         pkt = Ether(src=SA, dst=DA)/IP(src=SRC_IP, dst=DST_IP, ttl=TTL, id=1)/UDP(sport=8080, dport=4040)
         pkt = pkt/QUIC_1RTT(DstConnID="ABCDEFGH", PacketNumber=packet_no)
         headers_len = len(bytes(pkt))

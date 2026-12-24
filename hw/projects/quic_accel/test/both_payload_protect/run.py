@@ -37,12 +37,11 @@ logging.getLogger("scapy.runtime").setLevel(logging.ERROR)
 
 from NFTest import *
 from NFTest.QuicCryptoLib import *
+from param_fetch_testlib import *
 import sys
 import os
 from scapy.layers.all import Ether, IP, TCP, UDP
 from scapy.all import *
-import reg_defines_quic_accel
-from reg_defines_quic_accel import *
 
 conn = ('../connections/conn', [])
 nftest_init(sim_loop = ['nf0', 'nf1'], hw_config = [conn])
@@ -58,25 +57,42 @@ if isHW():
 pkts_send = []
 pkts_expected = []
 
-generate_testcases(pkts_send, pkts_expected, checksum=True, num_random_lengths=800)
+# Set parameters
+SA = "aa:bb:cc:dd:ee:ff"
+DA = "00:ca:fe:00:00:00"
+TTL = 64
+DST_IP = "192.168.1.1"
+SRC_IP = "192.168.0.1"
+SRC_PORT=8080
+DST_PORT=4040
+DCID="ABCDEFGH"
+
+key = 0x01010101
+iv = 0x02020202
+hp_key = 0x03030303
 
 nftest_start()
 
+set_paramfetch_memoffset(0x201000)
+generate_params_write(
+   src_ip=SRC_IP,
+   src_port=SRC_PORT,
+   dst_ip=DST_IP,
+   dst_port=DST_PORT,
+   dcid=bytes("ABCDEFGH", "utf-8"),
+   quic_key=key,
+   quic_iv=iv,
+   quic_hp_key=hp_key
+)
+
+override_key(key, iv)
+nftest_barrier()
+
+generate_testcases(pkts_send, pkts_expected, checksum=True, num_random_lengths=800,
+                   use_sequential_packet_nums=True)
+
 for (pkt, expected) in zip(pkts_send, pkts_expected):
    nftest_send_dma('nf0', pkt)
-
-   # NB this practically never fires because the minimum length QUIC header
-   # already brings the frame to 60 bytes.
-   # TODO: If we fix up the bypass datapath, actually check the padding IP
-   # works by replacing this with some UDP datagram that's too short,
-   # for example.
-   len_expected = len(bytes(expected))
-   if len_expected < 60:
-      print("Padding out expected packet")
-      pad = Padding()
-      pad.load = '\x00' * (60 - len_expected)
-      expected = expected / pad
-
    nftest_expect_phy('nf0', expected)
 
 nftest_barrier()
