@@ -79,19 +79,13 @@ generate_target all [get_ips quic_conntable_ip]
 # Project Structure & IP Build
 #####################################
 
-# Reference the existing package so standalone builds have the dependency too.
-read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/inter_structs.sv"
-read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/quic_conn_structs.sv"
-read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/quic_1rtt_header_gen.sv"
-read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/header_reconstructor.sv"
-read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/header_extractor.sv"
-read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/take_start_buf.sv"
-read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/add_start_buf.sv"
+
 # Discover local production RTL relative to this script. Shared dependencies
 # remain explicit; simulation wrappers live separately under hw/sim.
 set hw_dir [file normalize [file join [file dirname [info script]] ..]]
 set top_module_file "$hw_dir/hdl/quic_param_fetch_top.v"
 
+read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/quic_conn_structs.sv"
 foreach rtl_dir [list [file join $hw_dir hdl]] {
     foreach rtl_file [lsort [glob -nocomplain -types f -directory $rtl_dir *.sv *.v *.vhd *.vhdl]] {
         switch -- [file extension $rtl_file] {
@@ -105,8 +99,6 @@ foreach rtl_dir [list [file join $hw_dir hdl]] {
 update_compile_order -fileset sources_1
 update_compile_order -fileset sim_1
 
-# The sources span several directories; do not rely on root inference or copy
-# shared RTL into this package. Keep component.xml in this project's hw folder.
 ipx::package_project -root_dir [file normalize .] -set_current true
 set_property xpm_libraries {XPM_FIFO XPM_CDC} [ipx::current_core]
 

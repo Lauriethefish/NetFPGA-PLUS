@@ -97,6 +97,7 @@ generate_target all [get_ips quic_conntable_ip]
 # Project Structure & IP Build
 #####################################
 
+
 read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/inter_structs.sv"
 read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/quic_conn_structs.sv"
 read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/quic_1rtt_header_gen.sv"
@@ -119,6 +120,7 @@ foreach rtl_dir [list [file join $hw_dir hdl] [file join $hw_dir sim]] {
 
 update_compile_order -fileset sources_1
 update_compile_order -fileset sim_1
+reorder_files -before /home/lf540/NetFPGA-PLUS/hw/quic_common/header_extractor.sv /home/lf540/NetFPGA-PLUS/hw/projects/quic_param_fetch/test/project/quic_param_fetch.srcs/sources_1/ip/quic_conntable_ip/quic_conntable_ip.xci
 
 set_property top ${sim_top} [get_filesets sim_1]
 set_property include_dirs ${proj_dir} [get_filesets sim_1]

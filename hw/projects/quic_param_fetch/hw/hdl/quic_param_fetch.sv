@@ -70,29 +70,40 @@ module quic_param_fetch
 	// Management takes priority over outgoing packets.
 	reg awaiting_management_req;
 
+	// 1 whenever a management request is ongoing that uses the connection params.
+	reg conn_params_in_use;
+	
 	reg is_first_in_transfer;
 	reg is_first_out_transfer;
 
 	wire fifo_empty;
 	wire fifo_full;
-	assign m_axis_tvalid = ~fifo_empty && (~is_first_out_transfer || table_op_complete);
-	assign m_axis_tuser_lookup_success = table_r_value_v;
+
+	wire params_fifo_empty;
+
+	assign m_axis_tvalid = ~fifo_empty && (~params_fifo_empty || ~is_first_out_transfer);
 	assign s_axis_tready =	~fifo_full && ((table_ready && !awaiting_management_req)
 		|| !is_first_in_transfer);
 	assign start_reading_connection_params = is_first_in_transfer
 		&& s_axis_tvalid && s_axis_tready;
 
 	wire quic_early_header_parse m_axis_tuser_early;
+
+	wire quic_crypto_params crypto_params_fifo_out;
 	assign m_axis_tuser = '{
 		early_parse: m_axis_tuser_early,
-		crypto_params: '{
-			key: table_r_value.crypto_params.key,
-			packet_protection_iv: table_r_value.crypto_params.packet_protection_iv
-				^ 96'(table_r_value.decoded_packet_number),
-			header_protection: table_r_value.crypto_params.header_protection
-		}
+		crypto_params: crypto_params_fifo_out
 	};
 
+	wire quic_crypto_params read_crypto_params = '{
+		key: table_r_value.crypto_params.key,
+		packet_protection_iv: table_r_value.crypto_params.packet_protection_iv
+			^ 96'(table_r_value.decoded_packet_number),
+		header_protection: table_r_value.crypto_params.header_protection
+	};
+
+	// Stores packet data while that packet's connection parameters are being
+	// looked up.
 	xpm_fifo_sync # (
        .FIFO_WRITE_DEPTH    (FIFO_DEPTH),
        .WRITE_DATA_WIDTH    (C_AXIS_DATA_WIDTH+C_AXIS_DATA_WIDTH/8+$bits(quic_early_header_parse)+1),
@@ -128,6 +139,46 @@ module quic_param_fetch
        .wr_ack           ()
     );
 
+	// Stores crypto parameters that have been looked up, before they are
+	// sent to the AXI-Stream master.
+	xpm_fifo_sync # (
+       .FIFO_WRITE_DEPTH    (FIFO_DEPTH),
+       .WRITE_DATA_WIDTH    ($bits(quic_crypto_params)+1),
+       .PROG_FULL_THRESH    (),
+       .READ_MODE           ("FWFT"),
+       .FIFO_READ_LATENCY   (0),
+       .READ_DATA_WIDTH     ($bits(quic_crypto_params)+1)
+	) completed_paramfetch_fifo (
+       .sleep            (1'b0),
+       .rst              (!axi_resetn),
+       .wr_clk           (axi_aclk),
+	   // Write whenever a non-management request completes, i.e. a read
+	   // for connection parameters.
+       .wr_en            (table_op_complete && ~conn_params_in_use),
+       .din              ({table_r_value_v, read_crypto_params}),
+       .full             (),
+       .prog_full        (),
+       .wr_data_count    (),
+       .overflow         (),
+       .wr_rst_busy      (),
+	   // Read whenever outputting a new packet.
+       .rd_en            (m_axis_tvalid && m_axis_tready && is_first_out_transfer),
+       .dout             ({m_axis_tuser_lookup_success, crypto_params_fifo_out}),
+       .data_valid       (),
+       .empty            (params_fifo_empty),
+       .prog_empty       (),
+       .rd_data_count    (),
+       .underflow        (),
+       .rd_rst_busy      (),
+       .injectsbiterr    (1'b0),
+       .injectdbiterr    (1'b0),
+       .sbiterr          (),
+       .dbiterr          (),
+       .almost_empty     (),
+       .almost_full      (),
+       .wr_ack           ()
+    );
+
 	/// AXI Lite interface for writing crypto parameters.
 	///
 	/// The structure below is accessed in 32 bit words to write the parameters,
@@ -148,11 +199,11 @@ module quic_param_fetch
 	} connection_params_t;
 
 	// Writing to this address saves the connection into storage.
-	localparam TRIGGER_WRITE_ADDRESS = 16'hFF00;
+	localparam TRIGGER_WRITE_ADDRESS = 16'h0F00;
 	// Writing to this address deletes a connection from storage.
 	// Note that only the src/dst IP/port, DCID length and DCID need to be
 	// written before this operation.
-	localparam TRIGGER_DELETE_ADDRESS = 16'hFF04;
+	localparam TRIGGER_DELETE_ADDRESS = 16'h0F04;
 
 	localparam NUM_WORDS_STORAGE = $bits(connection_params_t)/32;
 
@@ -165,9 +216,6 @@ module quic_param_fetch
 
 	reg [31:0] latched_awaddr;
 	wire [29:0] latched_awaddr_words = NUM_WORDS_STORAGE - latched_awaddr[31:2] - 1;
-
-	// 1 whenever a management request is ongoing that uses the connection params.
-	reg conn_params_in_use;
 
 	always_ff @(posedge axi_aclk) begin
 		if(!axi_resetn) begin
