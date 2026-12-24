@@ -112,7 +112,11 @@ module quic_conntable #(
 
         // Post entry lookup:
         WRITING_WHOLE_ENTRY,
-        WRITING_UPDATED_PACKET_NUM_AND_OUTPUTTING
+
+        // Computing the packet number requires a few 32 bit adds, so a pipeline
+        // is desirable.
+        COMPUTING_OUTPUT_PACKET_NUM,
+        WRITING_UPDATED_PACKET_NUM_AND_OUTPUTING
     } state_t;
 
     state_t state;
@@ -147,7 +151,7 @@ module quic_conntable #(
     reg found_match;
 
     assign wr_en = state == WRITING_WHOLE_ENTRY
-        || (state == WRITING_UPDATED_PACKET_NUM_AND_OUTPUTTING && found_match)
+        || (state == WRITING_UPDATED_PACKET_NUM_AND_OUTPUTING && found_match)
         || (state == DELETING_ENTRY && found_match);
 
     hasher hasher (
@@ -164,24 +168,31 @@ module quic_conntable #(
     assign entry_to_write.state = state == DELETING_ENTRY ? DELETED : FULL;
     assign entry_to_write.key = key_r;
     assign entry_to_write.value = state == WRITING_WHOLE_ENTRY ? w_value_r
-        : state == WRITING_UPDATED_PACKET_NUM_AND_OUTPUTTING ? matching_value_with_updated_packet_no
+        : state == WRITING_UPDATED_PACKET_NUM_AND_OUTPUTING ? matching_value_with_updated_packet_no
         : '0;
 
     assign r_value.crypto_params = matching_value.crypto_params;
     assign r_value.decoded_packet_number = computed_full_packet_no_r;
-    assign op_complete = state == WRITING_UPDATED_PACKET_NUM_AND_OUTPUTTING ||
+    assign op_complete = state == WRITING_UPDATED_PACKET_NUM_AND_OUTPUTING ||
         state == DELETING_ENTRY ||
         state == WRITING_WHOLE_ENTRY;
 
-    assign r_value_v = state == WRITING_UPDATED_PACKET_NUM_AND_OUTPUTTING && found_match;
+    assign r_value_v = state == WRITING_UPDATED_PACKET_NUM_AND_OUTPUTING && found_match;
     assign delete_v = state == DELETING_ENTRY && found_match;
 
     wire [61:0] computed_full_packet_no;
+    wire full_packet_no_v;
     quic_packet_number_calc quic_packet_number_calc (
+        .clk(clk),
+        .reset(rst),
+
+        .input_valid(state == LOOKING_UP_ENTRY
+            && read_entry_matches && op_type_r == READ),
         .truncated_pn    (packet_no_r),
         .packet_no_length(packet_no_length_r),
         .largest_pn      (read_entry.value.most_recent_packet_number),
-        .full_packet_no  (computed_full_packet_no)
+        .full_packet_no  (computed_full_packet_no),
+        .output_valid    (full_packet_no_v)
     );
 
 
@@ -237,8 +248,12 @@ module quic_conntable #(
                     found_match <= read_entry_matches;
                     matching_value <= read_entry.value;
                     if(op_type_r == READ) begin
-                        computed_full_packet_no_r <= computed_full_packet_no;
-                        state <= WRITING_UPDATED_PACKET_NUM_AND_OUTPUTTING;
+                        if(read_entry_matches) begin
+                            state <= COMPUTING_OUTPUT_PACKET_NUM;
+                        end else begin
+                            // No packet number to compute, just straight up output the failure.
+                            state <= WRITING_UPDATED_PACKET_NUM_AND_OUTPUTING;
+                        end
                     end else if(op_type_r == WRITE) begin
                         state <= WRITING_WHOLE_ENTRY;
                     end else if(op_type_r == DELETE) begin
@@ -254,8 +269,13 @@ module quic_conntable #(
                 if(state == START_LOOKING_UP_ENTRY) begin
                     state <= LOOKING_UP_ENTRY;                    
                 end
+            end else if(state == COMPUTING_OUTPUT_PACKET_NUM) begin
+                if(full_packet_no_v) begin
+                    computed_full_packet_no_r <= computed_full_packet_no;
+                    state <= WRITING_UPDATED_PACKET_NUM_AND_OUTPUTING;
+                end
             end else if(state == WRITING_WHOLE_ENTRY
-                || state == WRITING_UPDATED_PACKET_NUM_AND_OUTPUTTING
+                || state == WRITING_UPDATED_PACKET_NUM_AND_OUTPUTING
                 || state == DELETING_ENTRY) begin
                 state <= READY;
             end

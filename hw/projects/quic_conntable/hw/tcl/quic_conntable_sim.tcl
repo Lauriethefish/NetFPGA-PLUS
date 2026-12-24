@@ -71,6 +71,7 @@ set datapath_width_byte   [expr {${datapath_width_bit}/8}]
 
 # Discover local production RTL relative to this script. Shared dependencies
 # remain explicit; simulation wrappers live separately under hw/sim.
+read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/quic_conn_structs.sv"
 set hw_dir [file normalize [file join [file dirname [info script]] ..]]
 foreach rtl_dir [list [file join $hw_dir hdl] [file join $hw_dir sim]] {
     foreach rtl_file [lsort [glob -nocomplain -types f -directory $rtl_dir *.sv *.v *.vhd *.vhdl]] {

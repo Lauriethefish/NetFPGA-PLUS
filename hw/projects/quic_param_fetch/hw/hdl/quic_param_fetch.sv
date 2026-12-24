@@ -322,8 +322,7 @@ module quic_param_fetch
 		end
 	end
 
-	wire [160-1:0] dcid_mask_rev = 160'((161'd1 << s_axis_tuser.quic_dcid_length*8) - 1);
-	wire [160-1:0] dcid_mask = {<<1{dcid_mask_rev}};
+	wire [160-1:0] dcid_mask = ~(160'('1) >> (s_axis_tuser.quic_dcid_length*8));
 
 	/// Connection parameters storage.
 	wire quic_conn_key table_key = 

@@ -249,10 +249,10 @@ module top_tb #(
         };
 
         conn1_value = '{
-            crypto_params: '{
-                key: CRYPTO_PARAM_SIZE'('1),
-                packet_protection_iv: CRYPTO_PARAM_SIZE'('1),
-                header_protection: CRYPTO_PARAM_SIZE'('1)
+            crypto_params: quic_conn_structs::quic_crypto_params'{
+                key: CRYPTO_KEY_SIZE'('1),
+                packet_protection_iv: CRYPTO_NONCE_SIZE'('1),
+                header_protection: CRYPTO_KEY_SIZE'('1)
             },
             most_recent_packet_number: 62'h12FF
         };
