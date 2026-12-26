@@ -2,3 +2,23 @@ create_pblock pblock_port1_slices
 resize_pblock pblock_port1_slices -add {SLICE_X59Y659:SLICE_X95Y719 DSP48E2_X8Y258:DSP48E2_X12Y281 RAMB18_X5Y264:RAMB18_X6Y287 RAMB36_X5Y132:RAMB36_X6Y143}
 add_cells_to_pblock pblock_port1_slices [get_cells [list u_top_wrapper/port1_in_slice]]
 add_cells_to_pblock pblock_port1_slices [get_cells [list u_top_wrapper/port1_out_slice]]
+
+create_pblock pblock_in_reg_slice
+resize_pblock pblock_in_reg_slice -add {SLICE_X45Y463:SLICE_X68Y476 DSP48E2_X6Y180:DSP48E2_X8Y183 RAMB18_X3Y186:RAMB18_X4Y189 RAMB36_X3Y93:RAMB36_X4Y94}
+add_cells_to_pblock pblock_in_reg_slice [get_cells [list datapath_0/in_reg_slice]]
+
+create_pblock pblock_out_packet_switch
+resize_pblock pblock_out_packet_switch -add {SLICE_X44Y453:SLICE_X68Y463 DSP48E2_X6Y176:DSP48E2_X8Y177 RAMB18_X3Y182:RAMB18_X4Y183 RAMB36_X3Y91:RAMB36_X4Y91}
+add_cells_to_pblock pblock_out_packet_switch [get_cells [list datapath_0/tx_datapath/out_packet_switch]]
+
+create_pblock pblock_set_checksum
+resize_pblock pblock_set_checksum -add {SLICE_X44Y423:SLICE_X99Y449 DSP48E2_X6Y164:DSP48E2_X12Y173 RAMB18_X3Y170:RAMB18_X6Y179 RAMB36_X3Y85:RAMB36_X6Y89}
+add_cells_to_pblock pblock_set_checksum [get_cells [list datapath_0/tx_datapath/set_checksum]]
+
+create_pblock pblock_header_calc
+resize_pblock pblock_header_calc -add {SLICE_X45Y397:SLICE_X73Y424 DSP48E2_X6Y154:DSP48E2_X9Y163 RAMB18_X3Y160:RAMB18_X4Y169 RAMB36_X3Y80:RAMB36_X4Y84}
+add_cells_to_pblock pblock_header_calc [get_cells [list datapath_0/tx_datapath/header_calc]]
+
+create_pblock pblock_header_reconstructor
+resize_pblock pblock_header_reconstructor -add {SLICE_X73Y382:SLICE_X116Y422 DSP48E2_X10Y148:DSP48E2_X15Y161 RAMB18_X5Y154:RAMB18_X7Y167 RAMB36_X5Y77:RAMB36_X7Y83 URAM288_X1Y104:URAM288_X1Y111}
+add_cells_to_pblock pblock_header_reconstructor [get_cells [list datapath_0/tx_datapath/header_reconstructor]]
