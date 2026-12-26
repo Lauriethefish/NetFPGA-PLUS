@@ -10,8 +10,10 @@
 ../../../quic_common/header_reconstructor.sv
 ../../../quic_common/quic_1rtt_header_gen.sv
 ../hw/hdl/quic_payload_protect.sv
+../hw/hdl/quic_encrypt_single_wrapper.sv
 ../hw/hdl/quic_encrypt_single.sv
 ../hw/hdl/quic_encrypt_mux.sv
-../hw/hdl/quic_encrypt.sv
+../hw/hdl/quic_encrypt_top.sv
+../hw/sim/quic_encrypt_sim.sv
 ../hw/sim/top_sim.v
 ../hw/sim/top_tb.v

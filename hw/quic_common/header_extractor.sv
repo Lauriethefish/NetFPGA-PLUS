@@ -18,6 +18,8 @@ module header_extractor #(
     // [15:0]: packet size
     // [23:16]: destination connection ID length
     input [C_AXIS_TUSER_WIDTH-1:0] s_axis_tuser,
+    // 5-byte header protection mask.
+    input [5*8-1:0]                s_axis_hp_mask,
     input s_axis_tvalid,
     output s_axis_tready,
     input s_axis_tlast,
@@ -50,7 +52,9 @@ module header_extractor #(
 
     // 1-RTT packet layoutayload_buf_num_bytes > 0
     wire [7:0] quic_packet_type = quic_headers[MAX_QUIC_HEADER_BYTES*8-1:MAX_QUIC_HEADER_BYTES*8-8];
-    wire [2:0] quic_packet_number_length_bytes = 3'((quic_packet_type & 2'b11) + 1);
+
+    wire [1:0] quic_pn_len_masked = quic_packet_type[1:0] ^ s_axis_hp_mask[34:33];
+    wire [2:0] quic_packet_number_length_bytes = 3'((quic_pn_len_masked & 2'b11) + 1);
 
     reg [7:0] dcid_length_buf;
     wire [7:0] quic_dcid_length_bytes = is_new_packet ? s_axis_tuser[23:16] : dcid_length_buf;
@@ -58,7 +62,9 @@ module header_extractor #(
     wire [MAX_QUIC_HEADER_BYTES*8-1:0] quic_headers_post_dcid = 
         quic_headers << (1 + quic_dcid_length_bytes)*8;
 
-    wire [31:0] max_length_packet_number = quic_headers_post_dcid[MAX_QUIC_HEADER_BYTES*8-1:MAX_QUIC_HEADER_BYTES*8-32];
+    wire [31:0] max_length_packet_number_hp = quic_headers_post_dcid[MAX_QUIC_HEADER_BYTES*8-1:MAX_QUIC_HEADER_BYTES*8-32];
+    wire [31:0] max_length_packet_number = max_length_packet_number_hp ^ s_axis_hp_mask[31:0];
+
     wire [31:0] quic_packet_number = quic_packet_number_length_bytes == 1 ? max_length_packet_number[31:24]
         : quic_packet_number_length_bytes == 2 ? max_length_packet_number[31:16]
         : quic_packet_number_length_bytes == 3 ? max_length_packet_number[31:8]

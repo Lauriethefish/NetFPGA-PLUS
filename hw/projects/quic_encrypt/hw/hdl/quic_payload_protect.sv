@@ -67,6 +67,7 @@ module quic_payload_protect #(
 
     quic_1rtt_header_gen quic_1rtt_header_gen (
         .tuser                (header_buf.early_parse),
+        .hp_mask              ('0), // Header used here is the header after protections are removed.
         .quic_1rtt_header     (quic_1rtt_header),
         .quic_1rtt_header_keep(quic_1rtt_header_keep),
         .header_length        ()

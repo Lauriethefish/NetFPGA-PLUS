@@ -11,6 +11,7 @@ module header_reconstructor #(
     input [C_AXIS_DATA_WIDTH-1:0] s_axis_tdata,
     input [C_AXIS_DATA_WIDTH/8-1:0] s_axis_tkeep,
     input quic_early_header_parse s_axis_tuser,
+    input [5*8-1:0]               s_axis_hp_mask,
     input s_axis_tvalid,
     output s_axis_tready,
     input s_axis_tlast,
@@ -75,6 +76,7 @@ module header_reconstructor #(
 
     quic_1rtt_header_gen quic_1rtt_header_gen (
         .tuser                (s_axis_tuser),
+        .hp_mask              (s_axis_hp_mask),
         .quic_1rtt_header     (quic_1rtt_headers),
         .quic_1rtt_header_keep(),
         .header_length        (quic_1rtt_headers_len)
