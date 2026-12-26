@@ -78,10 +78,12 @@ module quic_conntable #(
 
     xpm_memory_spram #(
         .ADDR_WIDTH_A(ADDRESS_BITS),
+        // Force URAM, in order to check timing works with URAM and not
+        // introduce sudden timing failures later when we increase the RAM size.
         .MEMORY_PRIMITIVE("ultra"),
         .READ_DATA_WIDTH_A($bits(quic_conntable_entry)),
         .WRITE_DATA_WIDTH_A($bits(quic_conntable_entry)),
-        .READ_LATENCY_A(1),
+        .READ_LATENCY_A(2),
         .MEMORY_SIZE($bits(quic_conntable_entry)*NUM_ENTRIES)
     ) storage
     (
@@ -104,8 +106,10 @@ module quic_conntable #(
         HASHING_INPUT,
         // First cycle of entry lookup, when nothing has been returned
         // by the RAM yet.
-        START_LOOKING_UP_ENTRY,
-        // Second and later cycles of entry lookup.
+        START_LOOKING_UP_ENTRY_1,
+        // Second cycle of entry lookup, still nothing returned by the RAM
+        START_LOOKING_UP_ENTRY_2,
+        // Entry lookup when the output of the RAM is valid.
         LOOKING_UP_ENTRY,
 
         DELETING_ENTRY,
@@ -137,7 +141,8 @@ module quic_conntable #(
     wire [ADDRESS_BITS-1:0] current_slot = slot_offset + start_slot;
     //assign addra = current_slot;
     assign addra = current_slot;
-    assign rd_en = state == LOOKING_UP_ENTRY || state == START_LOOKING_UP_ENTRY;
+    assign rd_en = state == LOOKING_UP_ENTRY || state == START_LOOKING_UP_ENTRY_1
+        || state == START_LOOKING_UP_ENTRY_2;
 
     wire read_entry_matches =
         read_entry.key == key_r 
@@ -240,9 +245,10 @@ module quic_conntable #(
                 key_r <= key;
             end else if(state == HASHING_INPUT) begin
                 hash_r <= hash;
-                state <= START_LOOKING_UP_ENTRY;
+                state <= START_LOOKING_UP_ENTRY_1;
             end else if(state == LOOKING_UP_ENTRY ||
-                state == START_LOOKING_UP_ENTRY) begin
+                state == START_LOOKING_UP_ENTRY_1
+                || state == START_LOOKING_UP_ENTRY_2) begin
 
                 if(read_entry_empty || read_entry_matches) begin
                     found_match <= read_entry_matches;
@@ -259,14 +265,18 @@ module quic_conntable #(
                     end else if(op_type_r == DELETE) begin
                         state <= DELETING_ENTRY;
                     end
-                    // The slot used to look up the matching entry is the
-                    // previous slot.
-                    slot_offset <= slot_offset - 1;
+                    // The slot used to look up the matching entry is two slots
+                    // back, due to the 2-cycle read latency.
+                    slot_offset <= slot_offset - 2;
                 end else begin
                     slot_offset <= slot_offset + 1;
                 end
 
-                if(state == START_LOOKING_UP_ENTRY) begin
+                if(state == START_LOOKING_UP_ENTRY_1) begin
+                    state <= START_LOOKING_UP_ENTRY_2;                    
+                end
+
+                if(state == START_LOOKING_UP_ENTRY_2) begin
                     state <= LOOKING_UP_ENTRY;                    
                 end
             end else if(state == COMPUTING_OUTPUT_PACKET_NUM) begin
