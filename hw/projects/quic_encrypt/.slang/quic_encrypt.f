@@ -9,6 +9,7 @@
 ../../../quic_common/header_extractor.sv
 ../../../quic_common/header_reconstructor.sv
 ../../../quic_common/quic_1rtt_header_gen.sv
+../hw/hdl/quic_hp_sample_extract.sv
 ../hw/hdl/quic_payload_protect.sv
 ../hw/hdl/quic_encrypt_single.sv
 ../hw/hdl/quic_encrypt_mux.sv
