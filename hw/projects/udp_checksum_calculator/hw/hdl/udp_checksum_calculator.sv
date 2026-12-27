@@ -46,7 +46,7 @@ module udp_checksum_calculator
     assign trimmed_checksum_2 = ~(32'((trimmed_checksum[15:0])) + 32'((trimmed_checksum[31:16])));
     // If the computed checksum is 0, then we need to set it to FFFF as 0
     // indicates no checksum is present.
-    assign final_checksum = |trimmed_checksum_2 ? trimmed_checksum_2 : 16'hffff;
+    assign final_checksum = |trimmed_checksum_2[15:0] ? trimmed_checksum_2[15:0] : 16'hffff;
 
     // UDP packets have their header replaced with the pseudo header. Put it back here if necessary.
     wire need_restore_udp_header;
