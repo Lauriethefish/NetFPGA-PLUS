@@ -15,7 +15,6 @@ module quic_1rtt_header_gen
 
 
     wire [1:0] packet_number_length = tuser.quic_trunc_packet_number_length;
-    wire [1:0] packet_number_length_hp = tuser.quic_trunc_packet_number_length ^ hp_mask[33:32];
     wire [31:0] packet_number_hp = packet_number_length == 0 ? {tuser.quic_trunc_packet_number[7:0] ^ hp_mask[31:24], 24'b0}
         : packet_number_length == 1 ? {tuser.quic_trunc_packet_number[15:0] ^ hp_mask[31:16], 16'b0}
         : packet_number_length == 2 ? {tuser.quic_trunc_packet_number[23:0] ^ hp_mask[31:8], 8'b0}
