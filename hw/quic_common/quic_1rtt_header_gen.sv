@@ -27,7 +27,8 @@ module quic_1rtt_header_gen
         << (MAX_QUIC_HEADERS_LEN - header_length);
 
     assign quic_1rtt_header[MAX_QUIC_HEADERS_LEN*8-1:MAX_QUIC_HEADERS_LEN*8-8]
-        = 8'b01000000 | 8'(packet_number_length_hp);
+        = (8'b01000000 | 8'(packet_number_length))
+        ^ (hp_mask[39:32] & 8'b00011111);
 
     wire [160-1:0] dcid_mask = 160'('1) << ((20 - tuser.quic_dcid_length)*8);
     wire [160-1:0] dcid_masked = dcid_mask & tuser.quic_dcid;

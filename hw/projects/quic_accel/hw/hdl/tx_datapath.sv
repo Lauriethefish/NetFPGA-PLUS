@@ -7,7 +7,8 @@ import quic_conn_structs::*;
 // - Splitter: offload packets bypass system
 // - Header extraction
 // - QUIC parameter fetching
-// - QUIC encryption
+// - QUIC encryption.
+// - QUIC header protection sample extraction and calculation.
 // - Header reconstruction
 // - UDP and IP checksum calculation.
 // - Merger: merge with packets insuitable to be offloaded.
@@ -126,6 +127,15 @@ module tx_datapath
     wire                                   axis_encrypted_r_tready;
     wire                                   axis_encrypted_r_tlast;
 
+    // The previous stage with the header protection sample extracted
+    wire [C_AXIS_DATA_WIDTH - 1:0]         axis_hpsample_tdata;
+    wire [((C_AXIS_DATA_WIDTH / 8)) - 1:0] axis_hpsample_tkeep;
+    wire quic_early_header_parse           axis_hpsample_tuser;
+    wire [5*8-1:0]                         axis_hpsample_hp_mask;
+    wire                                   axis_hpsample_tvalid;
+    wire                                   axis_hpsample_tready;
+    wire                                   axis_hpsample_tlast;
+
     // After header restoration, pre IP checksum
     wire [C_AXIS_DATA_WIDTH - 1:0]         axis_headersrestored_tdata;
     wire [((C_AXIS_DATA_WIDTH / 8)) - 1:0] axis_headersrestored_tkeep;
@@ -231,6 +241,8 @@ module tx_datapath
         .s_axis_tvalid(axis_offload_tvalid),
         .s_axis_tready(axis_offload_tready),
         .s_axis_tlast (axis_offload_tlast),
+        // Packets received from host are not encrypted or header protected.
+        .s_axis_hp_mask('0),
         .m_axis_tdata (axis_noheader_tdata),
         .m_axis_tkeep (axis_noheader_tkeep),
         .m_axis_tuser (axis_noheader_tuser),
@@ -288,6 +300,7 @@ module tx_datapath
         .m_axis_tkeep               (axis_paramfetch_tkeep),
         .m_axis_tuser               (axis_paramfetch_tuser),
         // TODO: Drop packets whose crypto parameter lookup fails!
+        // At a minimum, on this outgoing path.
         .m_axis_tuser_lookup_success(),
         .m_axis_tvalid              (axis_paramfetch_tvalid),
         .m_axis_tready              (axis_paramfetch_tready),
@@ -334,25 +347,54 @@ module tx_datapath
         .m_axis_tready(axis_encrypted_r_tready)
     );
 
+    quic_hp_sample_extract_top #(
+        .C_AXIS_DATA_WIDTH(C_AXIS_DATA_WIDTH),
+        .C_AXIS_USER_WIDTH($bits(axis_encrypted_r_tuser))
+    ) quic_hp_sample_extract_top (
+        .axis_clk            (axis_aclk),
+        .axis_resetn         (axis_resetn),
+        .s_axis_tdata        (axis_encrypted_r_tdata),
+        .s_axis_tkeep        (axis_encrypted_r_tkeep),
+        .s_axis_tvalid       (axis_encrypted_r_tvalid),
+        .s_axis_tready       (axis_encrypted_r_tready),
+        // TODO this doesn't make it through the crypto IP.
+        // Will need to change it to still output the hp key.
+        .s_axis_hp_key       ('1),
+        .s_axis_tlast        (axis_encrypted_r_tlast),
+        // RFC 9000, 5.4.2, header protection sample as though packet number is
+        // full length. If it is less than full length, the first few bytes of
+        // payload will be skipped.
+        .s_axis_sample_offset(3-axis_encrypted_r_tuser.quic_trunc_packet_number_length),
+        .s_axis_tuser        (axis_encrypted_r_tuser),
+        .m_axis_tdata        (axis_hpsample_tdata),
+        .m_axis_tkeep        (axis_hpsample_tkeep),
+        .m_axis_tvalid       (axis_hpsample_tvalid),
+        .m_axis_tready       (axis_hpsample_tready),
+        .m_axis_tuser        (axis_hpsample_tuser),
+        .m_axis_hp_mask      (axis_hpsample_hp_mask),
+        .m_axis_tlast        (axis_hpsample_tlast)
+    );
+
 
     header_reconstructor #(
         .C_AXIS_DATA_WIDTH (C_AXIS_DATA_WIDTH),
         .C_AXIS_TUSER_WIDTH(C_AXIS_TUSER_WIDTH)
     ) header_reconstructor (
-        .axis_aclk    (axis_aclk),
-        .axis_resetn  (axis_resetn),
-        .s_axis_tdata (axis_encrypted_r_tdata),
-        .s_axis_tkeep (axis_encrypted_r_tkeep),
-        .s_axis_tuser (axis_encrypted_r_tuser),
-        .s_axis_tvalid(axis_encrypted_r_tvalid),
-        .s_axis_tready(axis_encrypted_r_tready),
-        .s_axis_tlast (axis_encrypted_r_tlast),
-        .m_axis_tdata (axis_headersrestored_tdata),
-        .m_axis_tkeep (axis_headersrestored_tkeep),
-        .m_axis_tuser (axis_headersrestored_tuser),
-        .m_axis_tvalid(axis_headersrestored_tvalid),
-        .m_axis_tready(axis_headersrestored_tready),
-        .m_axis_tlast (axis_headersrestored_tlast)
+        .axis_aclk     (axis_aclk),
+        .axis_resetn   (axis_resetn),
+        .s_axis_tdata  (axis_hpsample_tdata),
+        .s_axis_tkeep  (axis_hpsample_tkeep),
+        .s_axis_tuser  (axis_hpsample_tuser),
+        .s_axis_tvalid (axis_hpsample_tvalid),
+        .s_axis_tready (axis_hpsample_tready),
+        .s_axis_tlast  (axis_hpsample_tlast),
+        .s_axis_hp_mask(axis_hpsample_hp_mask),
+        .m_axis_tdata  (axis_headersrestored_tdata),
+        .m_axis_tkeep  (axis_headersrestored_tkeep),
+        .m_axis_tuser  (axis_headersrestored_tuser),
+        .m_axis_tvalid (axis_headersrestored_tvalid),
+        .m_axis_tready (axis_headersrestored_tready),
+        .m_axis_tlast  (axis_headersrestored_tlast)
     );
 	
     ip_header_calc header_calc

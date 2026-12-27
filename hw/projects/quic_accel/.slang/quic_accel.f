@@ -11,6 +11,7 @@
 ../../../quic_common/quic_1rtt_header_gen.sv
 ../../quic_encrypt/hw/hdl/quic_encrypt_top.v
 ../../quic_param_fetch/hw/hdl/quic_param_fetch_top.v
+../../quic_header_protect/hw/hdl/quic_hp_sample_extract_top.v
 ../hw/hdl/nf_datapath.sv
 ../hw/hdl/axil_register_bank.sv
 ../hw/hdl/incoming_filter.sv

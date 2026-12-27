@@ -74,7 +74,9 @@ hp_key = 0x03030303
 
 override_key(key, iv)
 generate_testcases(pkts_send, pkts_expected, checksum=True,
-                   use_sequential_packet_nums=True)
+                   use_sequential_packet_nums=True,
+                   protect_headers=True,
+                   num_random_lengths=10)
 
 nftest_start()
 

@@ -8,7 +8,8 @@
                 "../../lib/common/hdl",
                 "../../quic_common",
                 "../quic_encrypt/hw/hdl",
-                "../quic_param_fetch/hw/hdl"
+                "../quic_param_fetch/hw/hdl",
+                "../quic_header_protect/hw/hdl"
             ]
         }
     ],

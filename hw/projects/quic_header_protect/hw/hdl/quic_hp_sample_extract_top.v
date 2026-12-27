@@ -19,13 +19,13 @@ module quic_hp_sample_extract_top
     input [6:0]                     s_axis_sample_offset,
     input [C_AXIS_USER_WIDTH-1:0]   s_axis_tuser,
 
-    output reg [C_AXIS_DATA_WIDTH-1:0]    m_axis_tdata,
-    output reg [C_AXIS_DATA_WIDTH/8-1:0]  m_axis_tkeep,
-    output reg                            m_axis_tvalid,
-    input                                 m_axis_tready,
-    output reg [C_AXIS_USER_WIDTH-1:0]    m_axis_tuser,
-    output reg [HP_MASK_SIZE-1:0]         m_axis_hp_mask,
-    output reg                            m_axis_tlast
+    output [C_AXIS_DATA_WIDTH-1:0]    m_axis_tdata,
+    output [C_AXIS_DATA_WIDTH/8-1:0]  m_axis_tkeep,
+    output                            m_axis_tvalid,
+    input                             m_axis_tready,
+    output [C_AXIS_USER_WIDTH-1:0]    m_axis_tuser,
+    output [HP_MASK_SIZE-1:0]         m_axis_hp_mask,
+    output                            m_axis_tlast
 );
 
     quic_hp_sample_extract #(

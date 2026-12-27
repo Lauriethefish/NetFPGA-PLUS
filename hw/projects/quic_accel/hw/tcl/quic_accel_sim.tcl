@@ -82,6 +82,12 @@ set_property generate_synth_checkpoint false [get_files quic_param_fetch_ip.xci]
 reset_target all [get_ips quic_param_fetch_ip]
 generate_target all [get_ips quic_param_fetch_ip]
 
+# QUIC header protection
+create_ip -name quic_header_protect -vendor NetFPGA -library NetFPGA -module_name quic_header_protect_ip
+set_property generate_synth_checkpoint false [get_files quic_header_protect_ip.xci]
+reset_target all [get_ips quic_header_protect_ip]
+generate_target all [get_ips quic_header_protect_ip]
+
 create_ip -name nf_mac_attachment -vendor NetFPGA -library NetFPGA -module_name nf_mac_attachment_ip
 set_property CONFIG.C_M_AXIS_DATA_WIDTH ${datapath_width_bit} [get_ips nf_mac_attachment_ip]
 set_property CONFIG.C_S_AXIS_DATA_WIDTH ${datapath_width_bit} [get_ips nf_mac_attachment_ip]
