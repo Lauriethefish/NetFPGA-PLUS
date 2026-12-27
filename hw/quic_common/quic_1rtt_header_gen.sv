@@ -34,7 +34,7 @@ module quic_1rtt_header_gen
     wire [MAX_QUIC_HEADERS_LEN*8-8-1:0] dcid_masked_shifted =
         (MAX_QUIC_HEADERS_LEN*8-8)'(dcid_masked) << ((MAX_QUIC_HEADERS_LEN-1-20)*8);
         
-    wire [7:0] packet_number_pos = MAX_QUIC_HEADERS_LEN-1-tuser.quic_dcid_length;
+    wire [7:0] packet_number_pos = MAX_QUIC_HEADERS_LEN-1-tuser.quic_dcid_length-4;
 
     assign quic_1rtt_header[MAX_QUIC_HEADERS_LEN*8-8-1:0] =
         dcid_masked_shifted
