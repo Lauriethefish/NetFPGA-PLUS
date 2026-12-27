@@ -72,11 +72,10 @@ key = 0x01010101
 iv = 0x02020202
 hp_key = 0x03030303
 
-override_key(key, iv)
+override_key(key, iv, hp_key)
 generate_testcases(pkts_send, pkts_expected, checksum=True,
                    use_sequential_packet_nums=True,
-                   protect_headers=True,
-                   num_random_lengths=10)
+                   protect_headers=True)
 
 nftest_start()
 

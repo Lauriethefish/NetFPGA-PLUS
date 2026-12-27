@@ -19,7 +19,7 @@ hp_key = 0xFFFF_FFFF_FFFF_FFFF_FFFF_FFFF_FFFF_FFFF
 # For example, once connection parameters are set up, the key/nonce from the
 # correct connection should be used, instead of the default from quic_encrypt
 def override_key(ov_key, ov_nonce, ov_hp_key=None):
-    global key, nonce
+    global key, nonce, hp_key
     key = ov_key
     nonce = ov_nonce
     if ov_hp_key is not None:

@@ -175,6 +175,16 @@ set_property CONFIG.REG_CONFIG 8 [get_ips axis_register_slice_wide]
 set_property CONFIG.TDATA_NUM_BYTES ${datapath_width_byte} [get_ips axis_register_slice_wide]
 set_property CONFIG.TUSER_WIDTH 512 [get_ips axis_register_slice_wide]
 
+# AXI register slice configured to fit combination of packet headers and
+# header protection key after encryption.
+create_ip -name axis_register_slice -vendor xilinx.com -library ip -version 1.1 -module_name axis_register_slice_post_encry
+
+set_property CONFIG.HAS_TKEEP 1 [get_ips axis_register_slice_post_encry]
+set_property CONFIG.HAS_TLAST 1 [get_ips axis_register_slice_post_encry]
+set_property CONFIG.REG_CONFIG 8 [get_ips axis_register_slice_post_encry]
+set_property CONFIG.TDATA_NUM_BYTES ${datapath_width_byte} [get_ips axis_register_slice_post_encry]
+set_property CONFIG.TUSER_WIDTH 575 [get_ips axis_register_slice_post_encry]
+
 # Simulation only crossbar which connects the two datapaths and the
 # MAC attachments.
 # Mimicks the memory map of the open-nic-shell

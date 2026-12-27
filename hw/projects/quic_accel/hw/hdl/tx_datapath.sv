@@ -114,7 +114,7 @@ module tx_datapath
     // Packets after encryption
     wire [C_AXIS_DATA_WIDTH - 1:0]         axis_encrypted_tdata;
     wire [((C_AXIS_DATA_WIDTH / 8)) - 1:0] axis_encrypted_tkeep;
-    wire quic_early_header_parse           axis_encrypted_tuser;
+    wire quic_hp_only_header_parse         axis_encrypted_tuser;
     wire                                   axis_encrypted_tvalid;
     wire                                   axis_encrypted_tready;
     wire                                   axis_encrypted_tlast;
@@ -122,7 +122,7 @@ module tx_datapath
     // The previous stage with a register slice added.
     wire [C_AXIS_DATA_WIDTH - 1:0]         axis_encrypted_r_tdata;
     wire [((C_AXIS_DATA_WIDTH / 8)) - 1:0] axis_encrypted_r_tkeep;
-    wire quic_early_header_parse           axis_encrypted_r_tuser;
+    wire quic_hp_only_header_parse         axis_encrypted_r_tuser;
     wire                                   axis_encrypted_r_tvalid;
     wire                                   axis_encrypted_r_tready;
     wire                                   axis_encrypted_r_tlast;
@@ -327,29 +327,26 @@ module tx_datapath
         .m_axis_tlast (axis_encrypted_tlast)
     );
 
-    wire [511:0] axis_encrypted_r_tuser_tmp;
-    assign axis_encrypted_r_tuser = quic_early_header_parse'(axis_encrypted_r_tuser_tmp);
-
-    axis_register_slice_wide post_encrypt_reg_slice (
+    axis_register_slice_post_encry post_encrypt_reg_slice (
         .aclk         (axis_aclk),
         .aresetn      (axis_resetn),
         .s_axis_tvalid(axis_encrypted_tvalid),
         .s_axis_tdata (axis_encrypted_tdata),
         .s_axis_tkeep (axis_encrypted_tkeep),
-        .s_axis_tuser (512'(axis_encrypted_tuser)),
+        .s_axis_tuser (axis_encrypted_tuser),
         .s_axis_tlast (axis_encrypted_tlast),
         .s_axis_tready(axis_encrypted_tready),
         .m_axis_tvalid(axis_encrypted_r_tvalid),
         .m_axis_tdata (axis_encrypted_r_tdata),
         .m_axis_tkeep (axis_encrypted_r_tkeep),
-        .m_axis_tuser (axis_encrypted_r_tuser_tmp),
+        .m_axis_tuser (axis_encrypted_r_tuser),
         .m_axis_tlast (axis_encrypted_r_tlast),
         .m_axis_tready(axis_encrypted_r_tready)
     );
 
     quic_hp_sample_extract_top #(
         .C_AXIS_DATA_WIDTH(C_AXIS_DATA_WIDTH),
-        .C_AXIS_USER_WIDTH($bits(axis_encrypted_r_tuser))
+        .C_AXIS_USER_WIDTH($bits(quic_early_header_parse))
     ) quic_hp_sample_extract_top (
         .axis_clk            (axis_aclk),
         .axis_resetn         (axis_resetn),
@@ -357,15 +354,13 @@ module tx_datapath
         .s_axis_tkeep        (axis_encrypted_r_tkeep),
         .s_axis_tvalid       (axis_encrypted_r_tvalid),
         .s_axis_tready       (axis_encrypted_r_tready),
-        // TODO this doesn't make it through the crypto IP.
-        // Will need to change it to still output the hp key.
-        .s_axis_hp_key       ('1),
+        .s_axis_hp_key       (axis_encrypted_r_tuser.hp_key),
         .s_axis_tlast        (axis_encrypted_r_tlast),
         // RFC 9000, 5.4.2, header protection sample as though packet number is
         // full length. If it is less than full length, the first few bytes of
         // payload will be skipped.
-        .s_axis_sample_offset(3-axis_encrypted_r_tuser.quic_trunc_packet_number_length),
-        .s_axis_tuser        (axis_encrypted_r_tuser),
+        .s_axis_sample_offset(3-axis_encrypted_r_tuser.early_parse.quic_trunc_packet_number_length),
+        .s_axis_tuser        (axis_encrypted_r_tuser.early_parse),
         .m_axis_tdata        (axis_hpsample_tdata),
         .m_axis_tkeep        (axis_hpsample_tkeep),
         .m_axis_tvalid       (axis_hpsample_tvalid),
