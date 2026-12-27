@@ -72,6 +72,10 @@ key = 0x01010101
 iv = 0x02020202
 hp_key = 0x03030303
 
+override_key(key, iv)
+generate_testcases(pkts_send, pkts_expected, checksum=True,
+                   use_sequential_packet_nums=True)
+
 nftest_start()
 
 set_paramfetch_memoffset(0x201000)
@@ -86,11 +90,8 @@ generate_params_write(
    quic_hp_key=hp_key
 )
 
-override_key(key, iv)
 nftest_barrier()
 
-generate_testcases(pkts_send, pkts_expected, checksum=True,
-                   use_sequential_packet_nums=True)
 
 for (pkt, expected) in zip(pkts_send, pkts_expected):
    pkt_with_trailer = pkt / build_trailer(for_encryption_offload=True, dcid_length=8)
