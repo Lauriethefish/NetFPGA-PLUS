@@ -21,7 +21,7 @@ module quic_encrypt_mux #(
 
     output [C_AXIS_DATA_WIDTH-1:0] m_axis_tdata,
     output [C_AXIS_DATA_WIDTH/8-1:0] m_axis_tkeep,
-    output quic_early_header_parse m_axis_tuser,
+    output quic_hp_only_header_parse m_axis_tuser,
     output m_axis_tvalid,
     input m_axis_tready,
     output m_axis_tlast
@@ -48,9 +48,9 @@ module quic_encrypt_mux #(
     assign s_axis_tready = input_module == 8'hff ? 0 : encry_axis_s_tready[input_module];
 
     wire [NUM_MODULES-1:0][C_AXIS_DATA_WIDTH-1:0]    encry_axis_m_tdata;
-    wire quic_early_header_parse [NUM_MODULES-1:0]   encry_axis_m_tuser;
-    wire [NUM_MODULES-1:0]                          encry_axis_m_tuser_voiding;
-    wire [NUM_MODULES-1:0][C_AXIS_DATA_WIDTH/8-1:0] encry_axis_m_tkeep;
+    wire quic_hp_only_header_parse [NUM_MODULES-1:0]    encry_axis_m_tuser;
+    wire [NUM_MODULES-1:0]                           encry_axis_m_tuser_voiding;
+    wire [NUM_MODULES-1:0][C_AXIS_DATA_WIDTH/8-1:0]  encry_axis_m_tkeep;
     wire [NUM_MODULES-1:0]                           encry_axis_m_tvalid;
     wire [NUM_MODULES-1:0]                           encry_axis_m_tlast;
 
@@ -80,7 +80,7 @@ module quic_encrypt_mux #(
         wire [NUM_MODULES:0][7:0] matching_tmp;
         assign matching_tmp[NUM_MODULES] = 8'hff;
         for(genvar i = NUM_MODULES-1; i >= 0; i--) begin : find_next_output_mod
-            assign matching_tmp[i] = (encry_axis_m_tuser[i].order_id == 8'(output_packet_number + 1)) && encry_axis_m_tvalid[i]
+            assign matching_tmp[i] = (encry_axis_m_tuser[i].early_parse.order_id == 8'(output_packet_number + 1)) && encry_axis_m_tvalid[i]
             && i != output_module
                 ? i : matching_tmp[i+1];
         end

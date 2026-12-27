@@ -19,7 +19,7 @@ module quic_encrypt_single #(
 
     output [C_AXIS_DATA_WIDTH-1:0] m_axis_tdata,
     output [C_AXIS_DATA_WIDTH/8-1:0] m_axis_tkeep,
-    output quic_early_header_parse m_axis_tuser,
+    output quic_hp_only_header_parse m_axis_tuser,
     output m_axis_tuser_voiding,
     output m_axis_tvalid,
     input m_axis_tready,
@@ -61,14 +61,14 @@ module quic_encrypt_single #(
 
     wire [C_AXIS_DATA_WIDTH-1:0]   post_aead_tdata;
     wire [C_AXIS_DATA_WIDTH/8-1:0] post_aead_tkeep;
-    wire quic_early_header_parse   post_aead_tuser;
+    wire quic_hp_only_header_parse post_aead_tuser;
     wire                           post_aead_tuser_tag_valid;
     wire                           post_aead_tlast;
     wire                           post_aead_tvalid;
 
     wire [C_AXIS_DATA_WIDTH-1:0]   out_buf_tdata;
     wire [C_AXIS_DATA_WIDTH/8-1:0] out_buf_tkeep;
-    wire quic_early_header_parse   out_buf_tuser;
+    wire quic_hp_only_header_parse out_buf_tuser;
     wire                           out_buf_tlast;
     wire                           out_buf_tvalid;
 
@@ -190,9 +190,9 @@ module quic_encrypt_single #(
 
     wire out_buf_tag_match;
 
-    wire [511:0] post_l2h_tuser;
-    assign out_buf_tuser = post_l2h_tuser[$bits(quic_early_header_parse)-1:0];
-    assign out_buf_tag_match = post_l2h_tuser[$bits(quic_early_header_parse)];
+    wire [$bits(quic_hp_only_header_parse)+1-1:0] post_l2h_tuser;
+    assign out_buf_tuser = post_l2h_tuser[$bits(quic_hp_only_header_parse)-1:0];
+    assign out_buf_tag_match = post_l2h_tuser[$bits(quic_hp_only_header_parse)];
 
     axis_clock_converter_low_to_high low_to_high (
         .s_axis_aclk    (aead_clk),
@@ -200,7 +200,7 @@ module quic_encrypt_single #(
         .s_axis_tdata   (post_aead_tdata),
         .s_axis_tready  (),
         .s_axis_tkeep   (post_aead_tkeep),
-        .s_axis_tuser   ({(512-$bits(quic_early_header_parse)-1)'('0), post_aead_tuser_tag_valid, post_aead_tuser}),
+        .s_axis_tuser   ({post_aead_tuser_tag_valid, post_aead_tuser}),
         .s_axis_tvalid  (post_aead_tvalid),
         .s_axis_tlast   (post_aead_tlast),
 
@@ -278,7 +278,7 @@ module quic_encrypt_single #(
     end
 
     wire [C_AXIS_DATA_WIDTH/8-1:0] output_fifo_tkeep;
-    wire quic_early_header_parse       output_fifo_tuser;
+    wire quic_hp_only_header_parse       output_fifo_tuser;
     assign m_axis_tuser = output_fifo_tuser;
     assign m_axis_tuser_voiding = voiding_current_packet;
     assign m_axis_tkeep = voiding_current_packet ? '0 : output_fifo_tkeep;
@@ -288,11 +288,11 @@ module quic_encrypt_single #(
     // If we have heard it is invalid, then void the packet.
     xpm_fifo_sync # (
        .FIFO_WRITE_DEPTH    (FIFO_DEPTH*2),
-       .WRITE_DATA_WIDTH    (C_AXIS_DATA_WIDTH+C_AXIS_DATA_WIDTH/8+$bits(quic_early_header_parse)+1),
+       .WRITE_DATA_WIDTH    (C_AXIS_DATA_WIDTH+C_AXIS_DATA_WIDTH/8+$bits(quic_hp_only_header_parse)+1),
        .PROG_FULL_THRESH    (FIFO_DEPTH),
        .READ_MODE           ("FWFT"),
        .FIFO_READ_LATENCY   (0),
-       .READ_DATA_WIDTH     (C_AXIS_DATA_WIDTH+C_AXIS_DATA_WIDTH/8+$bits(quic_early_header_parse)+1)
+       .READ_DATA_WIDTH     (C_AXIS_DATA_WIDTH+C_AXIS_DATA_WIDTH/8+$bits(quic_hp_only_header_parse)+1)
     ) output_fifo (
        .sleep            (1'b0),
        .rst              (!axis_resetn),

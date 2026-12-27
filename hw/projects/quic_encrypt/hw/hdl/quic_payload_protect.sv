@@ -11,6 +11,7 @@ module quic_payload_protect #(
     input axis_resetn,
 
     input [C_AXIS_DATA_WIDTH-1:0]   s_axis_tdata,
+    (* unused *) // derived from payload length.
     input [C_AXIS_DATA_WIDTH/8-1:0] s_axis_tkeep,
     input quic_full_header_parse    s_axis_tuser,
     input                           s_axis_tvalid,
@@ -19,7 +20,7 @@ module quic_payload_protect #(
 
     output [C_AXIS_DATA_WIDTH-1:0]       m_axis_tdata,
     output [C_AXIS_DATA_WIDTH/8-1:0]     m_axis_tkeep,
-    output quic_early_header_parse       m_axis_tuser,
+    output quic_hp_only_header_parse     m_axis_tuser,
     output                               m_axis_tuser_tag_valid,
     output                               m_axis_tvalid,
     output reg                           m_axis_tlast
@@ -42,16 +43,19 @@ module quic_payload_protect #(
 
     wire [7:0] payload_len_mod_blocksize = 8'(header_buf.early_parse.payload_length % (AES_BLOCK_SIZE/8));
 
-    wire quic_early_header_parse modified_header = '{
-        udpip: header_buf.early_parse.udpip,
-        // Include AES tag
-        payload_length: header_buf.early_parse.payload_length
-             + (DECRYPT ? -AES_BLOCK_SIZE/8 : AES_BLOCK_SIZE/8),
-        order_id: header_buf.early_parse.order_id,
-        quic_trunc_packet_number: header_buf.early_parse.quic_trunc_packet_number,
-        quic_trunc_packet_number_length: header_buf.early_parse.quic_trunc_packet_number_length,
-        quic_dcid: header_buf.early_parse.quic_dcid,
-        quic_dcid_length: header_buf.early_parse.quic_dcid_length
+    wire quic_hp_only_header_parse modified_header = '{
+        early_parse: '{
+            udpip: header_buf.early_parse.udpip,
+            // Include AES tag
+            payload_length: header_buf.early_parse.payload_length
+                + (DECRYPT ? -AES_BLOCK_SIZE/8 : AES_BLOCK_SIZE/8),
+            order_id: header_buf.early_parse.order_id,
+            quic_trunc_packet_number: header_buf.early_parse.quic_trunc_packet_number,
+            quic_trunc_packet_number_length: header_buf.early_parse.quic_trunc_packet_number_length,
+            quic_dcid: header_buf.early_parse.quic_dcid,
+            quic_dcid_length: header_buf.early_parse.quic_dcid_length
+        },
+        hp_key: header_buf.crypto_params.header_protection
     };
     assign m_axis_tuser = modified_header;
 

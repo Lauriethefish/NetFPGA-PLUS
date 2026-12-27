@@ -16,7 +16,7 @@ module quic_encrypt_single_wrapper #(
 
     output [C_AXIS_DATA_WIDTH-1:0] m_axis_tdata,
     output [C_AXIS_DATA_WIDTH/8-1:0] m_axis_tkeep,
-    output quic_early_header_parse m_axis_tuser,
+    output quic_hp_only_header_parse m_axis_tuser,
     output m_axis_tuser_voiding,
     output m_axis_tvalid,
     input m_axis_tready,
@@ -25,12 +25,12 @@ module quic_encrypt_single_wrapper #(
 
     wire [C_AXIS_DATA_WIDTH-1:0]   post_encry_tdata;
     wire [C_AXIS_DATA_WIDTH/8-1:0] post_encry_tkeep;
-    wire quic_early_header_parse   post_encry_tuser;
+    wire quic_hp_only_header_parse post_encry_tuser;
     wire                           post_encry_tuser_voiding;
     wire                           post_encry_tvalid;
     wire                           post_encry_tready;
     wire                           post_encry_tlast;
-    wire [511:0] post_encry_tuser_agglom = 512'({post_encry_tuser_voiding, post_encry_tuser});
+    wire [$bits(quic_hp_only_header_parse)+1-1:0] post_encry_tuser_agglom = {post_encry_tuser_voiding, post_encry_tuser};
 
     quic_encrypt_single #(
         .C_AXIS_DATA_WIDTH (C_AXIS_DATA_WIDTH),
@@ -53,11 +53,11 @@ module quic_encrypt_single_wrapper #(
         .m_axis_tlast        (post_encry_tlast)
     );
 
-    wire [512-1:0] post_out_reg_slice_tuser;
-    assign m_axis_tuser_voiding = post_out_reg_slice_tuser[$bits(quic_early_header_parse)];
-    assign m_axis_tuser = ($bits(quic_early_header_parse))'(post_out_reg_slice_tuser);
+    wire [$bits(quic_hp_only_header_parse)+1-1:0] post_out_reg_slice_tuser;
+    assign m_axis_tuser_voiding = post_out_reg_slice_tuser[$bits(quic_hp_only_header_parse)];
+    assign m_axis_tuser = ($bits(quic_hp_only_header_parse))'(post_out_reg_slice_tuser);
 
-    axis_register_slice_1 out_reg_slice (
+    axis_register_slice_hp_key_only out_reg_slice (
         .aclk(axis_aclk),
         .aresetn(axis_resetn),
         .s_axis_tvalid(post_encry_tvalid),

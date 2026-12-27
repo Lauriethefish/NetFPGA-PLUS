@@ -74,4 +74,8 @@ package quic_conn_structs;
         quic_crypto_params crypto_params;
     } quic_full_header_parse;
 
+    typedef struct packed {
+        quic_early_header_parse early_parse;
+        logic [CRYPTO_KEY_SIZE-1:0] hp_key;
+    } quic_hp_only_header_parse;
 endpackage

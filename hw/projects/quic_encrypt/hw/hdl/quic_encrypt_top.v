@@ -4,8 +4,8 @@ module quic_encrypt_top #(
     parameter C_AXIS_DATA_WIDTH = 512,
     parameter NUM_MODULES=2,
     parameter DECRYPT=1,
-    parameter QUIC_EARLY_HEADER_PARSE_SIZE=447,
-    parameter QUIC_FULL_HEADER_PARSE_SIZE=799
+    parameter QUIC_FULL_HEADER_PARSE_SIZE=799,
+    parameter QUIC_HP_ONLY_HEADER_PARSE_SIZE=575
 ) (
     input axis_aclk,
     input axis_resetn,
@@ -19,7 +19,9 @@ module quic_encrypt_top #(
 
     output [C_AXIS_DATA_WIDTH-1:0] m_axis_tdata,
     output [C_AXIS_DATA_WIDTH/8-1:0] m_axis_tkeep,
-    output [QUIC_EARLY_HEADER_PARSE_SIZE-1:0] m_axis_tuser,
+    // While the key and IV are no longer needed after this module,
+    // the header protection key is.
+    output [QUIC_HP_ONLY_HEADER_PARSE_SIZE-1:0] m_axis_tuser,
     output m_axis_tvalid,
     input m_axis_tready,
     output m_axis_tlast
