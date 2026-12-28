@@ -264,8 +264,8 @@ module top_tb #(
 
     // Hammers packet number change, lookup and creation requests, and makes sure
     // the system does not lock up.
+    // TODO: Implement this. For now we have sufficient verification to continue development.
     task test_arbitration;
-
     endtask
 
     task do_reset;
