@@ -78,6 +78,10 @@ module quic_conntable
 
     localparam S_LKUP_KEY_POS = 0;
     localparam S_LKUP_WIDTH= 8 * ((KEY_WIDTH+7)/8);
+
+    wire [160-1:0] dcid_length_mask = ~(160'('1) >> s_axis_lkup_tdata.quic_dcid_length_bytes*8);
+    wire [160-1:0] s_axis_lkup_dcid_masked = s_axis_lkup_tdata.quic_dcid & dcid_length_mask;
+
     
 
     reg [S_LKUP_WIDTH-1:0]  cam_s_axis_lkup_tdata_r;
@@ -247,7 +251,10 @@ module quic_conntable
 
             // Provide input from the slave side, triggering a lookup.
             if(s_axis_lkup_tready) begin
-                cam_s_axis_lkup_tdata_r <= s_axis_lkup_tdata;
+                cam_s_axis_lkup_tdata_r <= quic_conn_key'{
+                    quic_dcid: s_axis_lkup_dcid_masked,
+                    quic_dcid_length_bytes: s_axis_lkup_tdata.quic_dcid_length_bytes
+                };
                 cam_s_axis_lkup_tvalid_r <= s_axis_lkup_tvalid;
             end
 

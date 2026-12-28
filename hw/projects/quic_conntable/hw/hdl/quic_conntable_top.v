@@ -4,7 +4,7 @@
 
 // See quic_conntable.sv for port documentations.
 
-module quic_conntable
+module quic_conntable_top
 (
     input aclk,
     input aresetn,

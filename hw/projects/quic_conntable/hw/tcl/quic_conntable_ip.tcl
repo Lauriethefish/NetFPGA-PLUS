@@ -83,7 +83,17 @@ set hw_dir [file normalize [file join [file dirname [info script]] ..]]
 set top_module_file "$hw_dir/hdl/quic_conntable_top.v"
 set top_module_name quic_conntable_top
 
-read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/quic_conn_structs.sv"
+create_ip -name cam -vendor xilinx.com -library ip -version 2.6 -module_name cam_0
+set_property -dict [list \
+  CONFIG.CLOCKING_MODE {SINGLE_CLOCK} \
+  CONFIG.KEY_WIDTH {165} \
+  CONFIG.LOOKUP_INTERFACE_FREQ {250.0} \
+  CONFIG.FLOW_CONTROL {true} \
+  CONFIG.L_MEM_UNITS_AUTO_SEL {true} \
+  CONFIG.MODE {CBCAM} \
+  CONFIG.RESP_WIDTH {480} \
+] [get_ips cam_0]
+
 foreach rtl_dir [list [file join $hw_dir hdl]] {
     foreach rtl_file [lsort [glob -nocomplain -types f -directory $rtl_dir *.sv *.v *.vhd *.vhdl]] {
         switch -- [file extension $rtl_file] {

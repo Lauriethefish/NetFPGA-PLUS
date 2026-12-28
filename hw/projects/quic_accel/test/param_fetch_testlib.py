@@ -1,4 +1,3 @@
-
 # This file implements communication with the QUIC crypto parameter
 # AXI-Lite interface, as well as formatting of the expected tuser output.
 
@@ -14,6 +13,7 @@ def set_paramfetch_memoffset(offset):
     global CONN_PARAMS_T_SRC_IP_OFFSET
     global CONN_PARAMS_T_DST_IP_OFFSET
     global CONN_PARAMS_T_SRCDST_PORT_OFFSET
+    global CONN_PARAMS_T_PACKET_NO_OFFSET
     global CONN_PARAMS_T_DCID_LENGTH_OFFSET
     global CONN_PARAMS_T_DCID_OFFSET
     global CONN_PARAMS_T_QUIC_KEY_OFFSET
@@ -23,10 +23,11 @@ def set_paramfetch_memoffset(offset):
     global TRIGGER_DELETE_ADDRESS
 
     CONN_PARAMS_T_SRC_IP_OFFSET = 0x0 + offset
-    CONN_PARAMS_T_DST_IP_OFFSET = 0x4 + offset
-    CONN_PARAMS_T_SRCDST_PORT_OFFSET = 0x8 + offset
-    CONN_PARAMS_T_DCID_LENGTH_OFFSET = 0xC + offset
-    CONN_PARAMS_T_DCID_OFFSET = 0x10 + offset
+    CONN_PARAMS_T_DST_IP_OFFSET = 0x4 + CONN_PARAMS_T_SRC_IP_OFFSET
+    CONN_PARAMS_T_SRCDST_PORT_OFFSET = 0x4 + CONN_PARAMS_T_DST_IP_OFFSET
+    CONN_PARAMS_T_PACKET_NO_OFFSET = 0x4 + CONN_PARAMS_T_SRCDST_PORT_OFFSET
+    CONN_PARAMS_T_DCID_LENGTH_OFFSET = 0x8 + CONN_PARAMS_T_PACKET_NO_OFFSET
+    CONN_PARAMS_T_DCID_OFFSET = 0x4 + CONN_PARAMS_T_DCID_LENGTH_OFFSET
     CONN_PARAMS_T_QUIC_KEY_OFFSET = CONN_PARAMS_T_DCID_OFFSET + (160//32)*4
     CONN_PARAMS_T_QUIC_IV_OFFSET = CONN_PARAMS_T_QUIC_KEY_OFFSET + (key_size_bits//32)*4
     CONN_PARAMS_T_QUIC_HP_KEY_OFFSET = CONN_PARAMS_T_QUIC_IV_OFFSET + (iv_size_bits//32)*4
@@ -77,6 +78,7 @@ def generate_params_write(src_ip, # Source IP address, as a string
                           quic_iv,  # Packet protection IV, an integer (96 bit)
                           quic_hp_key): # Header protection key, an integer (128 bit).
     generate_key_write(src_ip, src_port, dst_ip, dst_port, dcid)
+    nftest_regwrite(CONN_PARAMS_T_PACKET_NO_OFFSET, 0)
 
     for i in range(0, 128//32):
         key_i = (quic_key >> ((128//32 - i - 1)*32)) & 0xFFFFFFFF

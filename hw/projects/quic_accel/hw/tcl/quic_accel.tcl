@@ -132,10 +132,10 @@ reset_target all [get_ips quic_encrypt_ip]
 generate_target all [get_ips quic_encrypt_ip]
 
 # QUIC crypto parameter fetching
-create_ip -name quic_param_fetch -vendor NetFPGA -library NetFPGA -module_name quic_param_fetch_ip
-set_property generate_synth_checkpoint false [get_files quic_param_fetch_ip.xci]
-reset_target all [get_ips quic_param_fetch_ip]
-generate_target all [get_ips quic_param_fetch_ip]
+create_ip -name quic_conntable -vendor NetFPGA -library NetFPGA -module_name quic_conntable_ip
+set_property generate_synth_checkpoint false [get_files quic_conntable_ip.xci]
+reset_target all [get_ips quic_conntable_ip]
+generate_target all [get_ips quic_conntable_ip]
 
 # QUIC header protection
 create_ip -name quic_header_protect -vendor NetFPGA -library NetFPGA -module_name quic_header_protect_ip
@@ -511,6 +511,9 @@ read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/header_extractor.sv"
 read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/take_start_buf.sv"
 read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/add_start_buf.sv"
 read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/ip_header_calc.sv"
+read_verilog -sv "$::env(NF_DESIGN_DIR)/hw/hdl/early_dcid_extract.sv"
+read_verilog -sv "$::env(NF_DESIGN_DIR)/hw/hdl/quic_packet_number_calc.sv"
+read_verilog -sv "$::env(NF_DESIGN_DIR)/hw/hdl/axil_register_bank.sv"
 read_verilog -sv "$::env(NF_DESIGN_DIR)/hw/hdl/axil_register_bank.sv"
 read_verilog -sv "$::env(NF_DESIGN_DIR)/hw/hdl/incoming_filter.sv"
 read_verilog -sv "$::env(NF_DESIGN_DIR)/hw/hdl/padder.sv"

@@ -3,15 +3,16 @@ import quic_conn_structs::*;
 
 /// Packet transmision datapath.
 // Current stages:
-// - Packet classifier: checks whether packets suitable for offload.
-// - Splitter: offload packets bypass system
-// - Header extraction
-// - QUIC parameter fetching
-// - QUIC encryption.
-// - QUIC header protection sample extraction and calculation.
-// - Header reconstruction
-// - UDP and IP checksum calculation.
-// - Merger: merge with packets insuitable to be offloaded.
+// 1. Packet classifier: checks whether packets suitable for offload based upon
+// a trailer added by the OS.
+// 2. Splitter: offload packets bypass system
+// 3. Header extraction
+// 4. QUIC parameter fetching. (packet data lies in a buffer while this is carried out)
+// 5. QUIC encryption.
+// 6. QUIC header protection sample extraction and calculation.
+// 7. Header reconstruction
+// 8. UDP and IP checksum calculation.
+// 9. Merger: merge with packets insuitable to be offloaded.
 module tx_datapath
 #(
     //Slave AXI parameters
@@ -270,9 +271,55 @@ module tx_datapath
         .m_axis_tready(axis_noheader_r_tready)
     );
 
-    quic_param_fetch_ip quic_param_fetch (
-        .axi_aclk                   (axis_aclk),
-        .axi_resetn                 (axis_resetn),
+    // Small datapath split here:
+    // - Store packet data in a buffer.
+    // - Send the DCID and its length to the connection table IP to fetch
+    // connection parameters.
+    wire s_axis_lkup_tready;
+    wire s_axis_pkt_buf_tready;
+    reg is_first_transfer;
+    wire axis_encrypt_tready;
+    wire full_packet_no_valid;
+
+    assign axis_noheader_r_tready = (s_axis_lkup_tready || (!is_first_transfer))
+        && s_axis_pkt_buf_tready;
+
+    always_ff @(posedge axis_aclk) begin
+        if(~axis_resetn) begin
+            is_first_transfer <= 1;
+        end else begin
+            if(axis_noheader_r_tvalid && axis_noheader_r_tready) begin
+                is_first_transfer <= axis_noheader_r_tlast;
+            end
+        end
+    end
+
+    wire quic_conn_key s_axis_lkup_tdata = quic_conn_key'{
+        quic_dcid: axis_noheader_r_tuser.quic_dcid,
+        quic_dcid_length_bytes: axis_noheader_r_tuser.quic_dcid_length
+    };
+
+    wire quic_conn_lookup_result m_axis_lkup_tdata;
+    wire                         m_axis_lkup_tvalid;
+    wire                         m_axis_lkup_tready;
+
+    wire quic_packet_num_update_req s_axis_pktnum_update_tdata;
+    wire                            s_axis_pktnum_update_tvalid;
+    wire                            s_axis_pktnum_update_tready;
+
+    quic_conntable quic_conntable (
+        .aclk                       (axis_aclk),
+        .aresetn                    (axis_resetn),
+        .s_axis_lkup_tdata          (s_axis_lkup_tdata),
+        .s_axis_lkup_tvalid         (axis_noheader_r_tvalid && is_first_transfer && s_axis_pkt_buf_tready),
+        .s_axis_lkup_tready         (s_axis_lkup_tready),
+        .m_axis_lkup_tdata          (m_axis_lkup_tdata),
+        .m_axis_lkup_tvalid         (m_axis_lkup_tvalid),
+        .m_axis_lkup_tready         (m_axis_lkup_tready),
+
+        .s_axis_pktnum_update_tdata (s_axis_pktnum_update_tdata),
+        .s_axis_pktnum_update_tvalid(s_axis_pktnum_update_tvalid),
+        .s_axis_pktnum_update_tready(s_axis_pktnum_update_tready),
         .s_axil_awvalid             (S_AXI_AWVALID),
         .s_axil_awaddr              (S_AXI_AWADDR),
         .s_axil_awready             (S_AXI_AWREADY),
@@ -288,24 +335,120 @@ module tx_datapath
         .s_axil_rvalid              (S_AXI_RVALID),
         .s_axil_rdata               (S_AXI_RDATA),
         .s_axil_rresp               (S_AXI_RRESP),
-        .s_axil_rready              (S_AXI_RREADY),
-
-        .s_axis_tdata               (axis_noheader_r_tdata),
-        .s_axis_tkeep               (axis_noheader_r_tkeep),
-        .s_axis_tuser               (axis_noheader_r_tuser),
-        .s_axis_tvalid              (axis_noheader_r_tvalid),
-        .s_axis_tready              (axis_noheader_r_tready),
-        .s_axis_tlast               (axis_noheader_r_tlast),
-        .m_axis_tdata               (axis_paramfetch_tdata),
-        .m_axis_tkeep               (axis_paramfetch_tkeep),
-        .m_axis_tuser               (axis_paramfetch_tuser),
-        // TODO: Drop packets whose crypto parameter lookup fails!
-        // At a minimum, on this outgoing path.
-        .m_axis_tuser_lookup_success(),
-        .m_axis_tvalid              (axis_paramfetch_tvalid),
-        .m_axis_tready              (axis_paramfetch_tready),
-        .m_axis_tlast               (axis_paramfetch_tlast)
+        .s_axil_rready              (S_AXI_RREADY)
     );
+
+    // Compute full QUIC packet number and writeback into table.
+
+    wire quic_early_header_parse axis_paramfetch_early_tuser;
+    reg post_buffer_is_new_packet;
+
+    always_ff @(posedge axis_aclk) begin
+        if(!axis_resetn) begin
+            post_buffer_is_new_packet <= 1;
+        end else begin
+            if(axis_encrypt_tready && (!post_buffer_is_new_packet || full_packet_no_valid) &&
+                axis_paramfetch_tvalid) begin
+                post_buffer_is_new_packet <= axis_paramfetch_tlast;
+            end
+        end
+    end
+
+    packet_buffer #(
+        .C_AXIS_DATA_WIDTH (C_AXIS_DATA_WIDTH),
+        .C_AXIS_TUSER_WIDTH($bits(quic_early_header_parse))
+     ) packet_buffer (
+        .axis_aclk    (axis_aclk),
+        .axis_aresetn (axis_resetn),
+        .s_axis_tdata (axis_noheader_r_tdata),
+        .s_axis_tkeep (axis_noheader_r_tkeep),
+        .s_axis_tuser (axis_noheader_r_tuser),
+        .s_axis_tvalid(axis_noheader_r_tvalid &&
+            (!is_first_transfer || s_axis_lkup_tready)),
+        .s_axis_tlast (axis_noheader_r_tlast),
+        .s_axis_tready(s_axis_pkt_buf_tready),
+        .m_axis_tdata (axis_paramfetch_tdata),
+        .m_axis_tkeep (axis_paramfetch_tkeep),
+        .m_axis_tuser (axis_paramfetch_early_tuser),
+        .m_axis_tvalid(axis_paramfetch_tvalid),
+        .m_axis_tlast (axis_paramfetch_tlast),
+        // Accept from buffer only if have full packet number, assuming this is the first transfer in a packet.
+        .m_axis_tready(axis_encrypt_tready && (!post_buffer_is_new_packet || full_packet_no_valid)
+            && s_axis_pktnum_update_tready)
+    );
+
+    // Small FIFO to store packet number before response generated from conntable.
+    // TODO: Size appropriately based upon latency of conntable.
+
+    wire [31:0] fifo_trunc_packet_num;
+    wire [1:0]  fifo_trunc_packet_num_length;
+    xpm_fifo_sync # (
+       .FIFO_WRITE_DEPTH    (32),
+       // 32 bit truncated packet number, +2 bits indicating the length that was stored.
+       .WRITE_DATA_WIDTH    (32+2),
+       .READ_DATA_WIDTH     (32+2),
+       .PROG_FULL_THRESH    (32 - 5),
+       .READ_MODE           ("FWFT"),
+       .FIFO_READ_LATENCY   (0)
+    ) packet_num_fifo (
+       .sleep            (1'b0),
+       .rst              (!axis_resetn),
+       .wr_clk           (axis_aclk),
+       .wr_en            (axis_noheader_r_tvalid && axis_noheader_r_tready && is_first_transfer),
+       .din              ({
+            axis_noheader_r_tuser.quic_trunc_packet_number,
+            axis_noheader_r_tuser.quic_trunc_packet_number_length
+        }),
+       .rd_en            (m_axis_lkup_tvalid && m_axis_lkup_tready),
+       .dout             ({fifo_trunc_packet_num, fifo_trunc_packet_num_length}),
+       .injectsbiterr    (1'b0),
+       .injectdbiterr    (1'b0)
+    );
+
+    wire [61:0] full_packet_no;
+    wire quic_crypto_params post_packet_no_calc_params;
+    wire [CONN_SLOTID_SIZE-1:0] post_packet_no_calc_slot_idx;
+
+    wire packet_no_calc_tready;
+    assign m_axis_lkup_tready = packet_no_calc_tready;
+    quic_packet_number_calc 
+    #(
+        .C_AXIS_TUSER_WIDTH($bits(m_axis_lkup_tdata.value.crypto_params)+$bits(m_axis_lkup_tdata.value.slot_idx))
+    )
+    packet_number_calc (
+        .clk             (axis_aclk),
+        .reset           (~axis_resetn),
+        .s_axis_tready                (packet_no_calc_tready),
+        .s_axis_tvalid                (m_axis_lkup_tvalid),
+        .s_axis_tdata_truncated_pn    (fifo_trunc_packet_num),
+        .s_axis_tdata_packet_no_length(fifo_trunc_packet_num_length),
+        .s_axis_tdata_largest_pn      (m_axis_lkup_tdata.most_recent_packet_num),
+        .s_axis_tuser  ({m_axis_lkup_tdata.value.crypto_params, m_axis_lkup_tdata.value.slot_idx}),
+        .m_axis_tdata  (full_packet_no),
+        .m_axis_tvalid (full_packet_no_valid),
+        .m_axis_tuser  ({post_packet_no_calc_params, post_packet_no_calc_slot_idx}),
+        .m_axis_tready (post_buffer_is_new_packet && axis_paramfetch_tvalid
+            && axis_encrypt_tready && s_axis_pktnum_update_tready)
+    );
+
+    assign s_axis_pktnum_update_tdata = '{
+        slot_idx: post_packet_no_calc_slot_idx,
+        packet_num_successfully_decrypted: full_packet_no
+    };
+
+    assign s_axis_pktnum_update_tvalid = full_packet_no_valid && post_buffer_is_new_packet && axis_paramfetch_tvalid
+        && axis_encrypt_tready;
+
+    
+    assign axis_paramfetch_tuser = '{
+        early_parse: axis_paramfetch_early_tuser,
+        crypto_params: '{
+            key: post_packet_no_calc_params.key,
+            packet_protection_iv: post_packet_no_calc_params.packet_protection_iv
+                ^ 96'(full_packet_no),
+            header_protection: post_packet_no_calc_params.header_protection
+        }
+    };
 
     quic_encrypt_top #(
         .C_AXIS_DATA_WIDTH(C_AXIS_DATA_WIDTH),
@@ -316,8 +459,9 @@ module tx_datapath
         .s_axis_tdata (axis_paramfetch_tdata),
         .s_axis_tkeep (axis_paramfetch_tkeep),
         .s_axis_tuser (axis_paramfetch_tuser),
-        .s_axis_tvalid(axis_paramfetch_tvalid),
-        .s_axis_tready(axis_paramfetch_tready),
+        .s_axis_tvalid(axis_paramfetch_tvalid && 
+            (!post_buffer_is_new_packet || full_packet_no_valid)),
+        .s_axis_tready(axis_encrypt_tready),
         .s_axis_tlast (axis_paramfetch_tlast),
         .m_axis_tdata (axis_encrypted_tdata),
         .m_axis_tkeep (axis_encrypted_tkeep),

@@ -77,10 +77,11 @@ reset_target all [get_ips quic_encrypt_ip]
 generate_target all [get_ips quic_encrypt_ip]
 
 # QUIC crypto parameter fetching
-create_ip -name quic_param_fetch -vendor NetFPGA -library NetFPGA -module_name quic_param_fetch_ip
-set_property generate_synth_checkpoint false [get_files quic_param_fetch_ip.xci]
-reset_target all [get_ips quic_param_fetch_ip]
-generate_target all [get_ips quic_param_fetch_ip]
+create_ip -name quic_conntable -vendor NetFPGA -library NetFPGA -module_name quic_conntable_ip
+set_property generate_synth_checkpoint false [get_files quic_conntable_ip.xci]
+reset_target all [get_ips quic_conntable_ip]
+generate_target all [get_ips quic_conntable_ip]
+
 
 # QUIC header protection
 create_ip -name quic_header_protect -vendor NetFPGA -library NetFPGA -module_name quic_header_protect_ip
@@ -380,6 +381,7 @@ set_property CONFIG.TDATA_NUM_BYTES ${datapath_width_byte} [get_ips axis_switch_
 
 puts [get_files]
 
+read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/quic_conn_structs.sv"
 read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/quic_1rtt_header_gen.sv"
 read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/header_reconstructor.sv"
 read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/header_extractor.sv"
