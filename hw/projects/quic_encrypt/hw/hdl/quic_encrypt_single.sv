@@ -28,23 +28,6 @@ module quic_encrypt_single #(
     localparam ETHER_MTU=1500;
     localparam unsigned FIFO_DEPTH = 1 << $clog2(ETHER_MTU/(C_AXIS_DATA_WIDTH/8) + 1);
 
-    // AEAD operations run at a lower clock speed as the AES GCM IP is only
-    // so fast.
-    wire aead_clk;
-    BUFGCE_DIV #(.BUFGCE_DIVIDE(2)) divider (
-        .I(axis_aclk),
-        .CE(1'b1),
-        .CLR(1'b0),
-        .O(aead_clk)
-    );
-    wire aead_resetp;
-    wire aead_resetn = ~aead_resetp;
-    xpm_cdc_sync_rst #(.DEST_SYNC_FF(4)) reset_slow_sync (
-        .src_rst(~axis_resetn),
-        .dest_clk(aead_clk),
-        .dest_rst(aead_resetp)
-    );
-
     wire [C_AXIS_DATA_WIDTH-1:0]   in_buf_tdata;
     wire [C_AXIS_DATA_WIDTH/8-1:0] in_buf_tkeep;
     wire quic_full_header_parse    in_buf_tuser;
@@ -148,9 +131,10 @@ module quic_encrypt_single #(
     wire [1024-1:0] post_h2l_tuser;
     assign aead_tuser = ($bits(quic_full_header_parse))'(post_h2l_tuser);
 
-    axis_clock_converter_high_to_low high_to_low(
-        .s_axis_aclk   (axis_aclk),
-        .s_axis_aresetn(axis_resetn),
+    axis_register_slice_full_parse high_to_low(
+        .aclk             (axis_aclk),
+        .aresetn           (axis_resetn),
+
         .s_axis_tdata  (in_buf_tdata),
         .s_axis_tready (in_buf_tready),
         .s_axis_tkeep  (in_buf_tkeep),
@@ -158,8 +142,6 @@ module quic_encrypt_single #(
         .s_axis_tvalid (in_buf_tvalid),
         .s_axis_tlast  (in_buf_tlast),
 
-        .m_axis_aclk(aead_clk),
-        .m_axis_aresetn(aead_resetn),
         .m_axis_tdata(aead_tdata),
         .m_axis_tready(aead_tready),
         .m_axis_tkeep(aead_tkeep),
@@ -172,8 +154,8 @@ module quic_encrypt_single #(
         .C_AXIS_DATA_WIDTH (C_AXIS_DATA_WIDTH),
         .DECRYPT(DECRYPT)
      ) quic_payload_protect (
-        .axis_aclk             (aead_clk),
-        .axis_resetn           (aead_resetn),
+        .axis_aclk             (axis_aclk),
+        .axis_resetn           (axis_resetn),
         .s_axis_tdata          (aead_tdata),
         .s_axis_tkeep          (aead_tkeep),
         .s_axis_tuser          (aead_tuser),
@@ -190,30 +172,13 @@ module quic_encrypt_single #(
 
     wire out_buf_tag_match;
 
-    wire [$bits(quic_hp_only_header_parse)+1-1:0] post_l2h_tuser;
-    assign out_buf_tuser = post_l2h_tuser[$bits(quic_hp_only_header_parse)-1:0];
-    assign out_buf_tag_match = post_l2h_tuser[$bits(quic_hp_only_header_parse)];
-
-    axis_clock_converter_low_to_high low_to_high (
-        .s_axis_aclk    (aead_clk),
-        .s_axis_aresetn (aead_resetn),
-        .s_axis_tdata   (post_aead_tdata),
-        .s_axis_tready  (),
-        .s_axis_tkeep   (post_aead_tkeep),
-        .s_axis_tuser   ({post_aead_tuser_tag_valid, post_aead_tuser}),
-        .s_axis_tvalid  (post_aead_tvalid),
-        .s_axis_tlast   (post_aead_tlast),
-
-        .m_axis_aclk   (axis_aclk),
-        .m_axis_aresetn(axis_resetn),
-        .m_axis_tdata  (out_buf_tdata),
-        // Always must have space in the output buffer
-        .m_axis_tready ('1),
-        .m_axis_tkeep  (out_buf_tkeep),
-        .m_axis_tuser  (post_l2h_tuser),
-        .m_axis_tvalid (out_buf_tvalid),
-        .m_axis_tlast  (out_buf_tlast)
-    );
+    assign out_buf_tdata     =  post_aead_tdata;
+    assign out_buf_tkeep     =  post_aead_tkeep;
+    assign out_buf_tuser     =  post_aead_tuser;
+    assign out_buf_tag_match =  post_aead_tuser_tag_valid;
+    assign out_buf_tvalid    =  post_aead_tvalid;
+    assign out_buf_tlast     =  post_aead_tlast;
+    // No tready: thus must always have space in the output buffer.
 
     // Output buffer is twice as long, to incorporate one packet and the next
     // packet which is currently being AES encrypted.
