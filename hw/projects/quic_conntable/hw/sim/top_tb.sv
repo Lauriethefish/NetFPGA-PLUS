@@ -1,4 +1,5 @@
 import quic_conn_structs::*;
+import conntable_interface::*;
 
 module top_tb #(
     parameter real CORE_PERIOD = 2.9
@@ -6,298 +7,321 @@ module top_tb #(
     reg clk = 0;
     reg rst = 1;
 
-
-    wire ready;
-    quic_conn_key key = 0;
-
-    reg [1:0] packet_no_length = 0;
-    reg [31:0] packet_no = 0;
-
-    quic_conn_value w_value = 0;
-    wire quic_conn_lookup_result r_value;
-    wire op_complete;
-    wire r_value_v;
-    wire delete_v;
-
-    reg start_read = 0;
-    reg start_write = 0;
-    reg start_delete = 0;
-
-
     always #(CORE_PERIOD / 2) clk = ~clk;
 
-    task verify_read(
-        input quic_conn_key read_key,
-        input [31:0] read_packet_no,
-        input [1:0] read_packet_no_length,
-        input quic_conn_lookup_result exp_result,
-        input expect_success
-    );
-        wait(ready);
-        @(posedge clk);
-        key = read_key;
-        packet_no = read_packet_no;
-        packet_no_length = read_packet_no_length;
-
-        start_read = 1;
-        @(posedge clk);
-        start_read = 0;
-
-        wait(op_complete) @(posedge clk);
-        if(!expect_success) begin
-            assert(!r_value_v) else $error("Read succeeded when expected failure");
-            return;
-        end
-
-        assert(r_value_v) else $error("Read failed when expected success");
-        assert(r_value == exp_result) else $error("Wrong connection params read");
-    endtask
-
-    task perform_write(
-        input quic_conn_key write_key,
-        input quic_conn_value write_value        
-    );
-        wait(ready);
-        @(posedge clk);
-        key = write_key;
-        w_value = write_value;
-        start_write = 1;
-        @(posedge clk);
-        start_write = 0;
-
-        wait(op_complete) @(posedge clk);
-    endtask
-
-    task verify_delete(
-        input quic_conn_key delete_key,
-        input expect_success
-    );
-        wait(ready);
-        @(posedge clk);
-        key = delete_key;
-        start_delete = 1;
-        @(posedge clk);
-        start_delete = 0;
-
-        wait(op_complete) @(posedge clk);
-        assert(!expect_success || delete_v) else $error("Delete failed when it should've succeeded");
-        assert(expect_success || !delete_v) else $error("Delete succeeded when it should've failed");
-    endtask
-
-    // Example connection key/values set up in initial begin
-    // Used throughout the tests.
-    quic_conn_key conn1_key;
-    quic_conn_value conn1_value;
-
-    quic_conn_key conn2_key;
-    quic_conn_value conn2_value;
-
-    task delete_notpresent_fails_test;
-        $display("Deleting key not present fails test--");
-
-        verify_delete(conn2_key, 0);
-    endtask
-
-    task delete_prevents_later_read_test;
-        $display("Delete prevents later read test--");
-
-        perform_write(conn1_key, conn1_value);
-        verify_delete(conn1_key, 1);
-        verify_read(conn1_key, 0, 0, '0, 0);
-    endtask
-
-    task read_returns_stored_test;
-        $display("Read returns stored value test--");
-
-        perform_write(conn1_key, conn1_value);
-        verify_read(conn1_key, 32'h00, 0, '{
-            crypto_params: conn1_value.crypto_params,
-            // Within the window of +-(1/2 * 256), 1300 is the decode for a packet
-            // number of 00.
-            decoded_packet_number: 16'h1300
-        }, 1);
-    endtask
-
-    // Verifies that the packet ID computation during reads also updates
-    // the stored packet ID
-    task changes_packet_id_test;
-        $display("Changes packet ID test--");
-
-        perform_write(conn1_key, conn1_value);
-        verify_read(conn1_key, 32'h00, 0, '{
-            crypto_params: conn1_value.crypto_params,
-            decoded_packet_number: 16'h1300
-        }, 1);
-
-        verify_read(conn1_key, 32'h81, 0, '{
-            crypto_params: conn1_value.crypto_params,
-                // Verifies the stored packet number is updated by a read.
-
-                // 0x1300 + 0x80 + 1 (half the window size + 1) is 0x1381
-                // So packet 0x81 should get extended to 0x1381
-                // Without the earlier read for this connection, the most recent packet number will be
-                // 0x12FF, causing 0x81 to get extended to 0x1281.
-            decoded_packet_number: 16'h1381
-        }, 1);
-    endtask
-
-    task changes_packet_id_test_nofirstread;
-        $display("Changes packet ID test, without the first read--");
-
-        perform_write(conn1_key, conn1_value);
-
-        verify_read(conn1_key, 32'h81, 0, '{
-            crypto_params: conn1_value.crypto_params,
-                // Without the earlier read for this connection, the most recent packet number will be
-                // 0x12FF, causing 0x81 to get extended to 0x1281.
-            decoded_packet_number: 16'h1281
-        }, 1);
-    endtask
-
+    quic_conn_key                     s_axis_lkup_tdata = 0;
+    reg                               s_axis_lkup_tvalid = 0;
+    wire                              s_axis_lkup_tready;
     
-    // Verifies that two connections with collisive hashes don't overlap with each other
-    task collisions_test;
-        $display("Collisive hashes test--");
 
-        perform_write(conn1_key, conn1_value);
-        verify_read(conn1_key, 32'h00, 0, '{
-            crypto_params: conn1_value.crypto_params,
-            // Within the window of +-(1/2 * 256), 1300 is the decode for a packet
-            // number of 00.
-            decoded_packet_number: 16'h1300
-        }, 1);
+    wire quic_conn_lookup_result      m_axis_lkup_tdata;
+    wire                              m_axis_lkup_tvalid;
+    reg                               m_axis_lkup_tready = 0;
 
-        // Read a different connection, and check this fails
-        verify_read(conn2_key, 32'h00, 0, '0, 0);
+    quic_packet_num_update_req        s_axis_pktnum_update_tdata = 0;
+    reg                               s_axis_pktnum_update_tvalid = 0;
+    wire                              s_axis_pktnum_update_tready;
 
-        // Add another entry for that connection.
-        // Note this entry will have the same hash (because our current
-        // hasher doesn't include connection ID)
-        perform_write(conn2_key, conn2_value);
+    reg                 s_axil_awvalid = 0;
+	reg  [31:0]         s_axil_awaddr = 0;
+	wire                s_axil_awready;
+	reg                 s_axil_wvalid = 0;
+	reg  [31:0]         s_axil_wdata = 0;
+	wire                s_axil_wready;
+	reg                 s_axil_bvalid;
+	reg    [1:0]        s_axil_bresp;
+	reg                 s_axil_bready = 0;
+	reg                 s_axil_arvalid = 0;
+	reg   [31:0]        s_axil_araddr = 0;
+	wire                s_axil_arready;
+	wire                s_axil_rvalid;
+	wire  [31:0]        s_axil_rdata;
+	wire   [1:0]        s_axil_rresp;
+	reg                 s_axil_rready = 0;
 
-        // Read both entries and check this succeeds
-        verify_read(conn2_key, 32'h35, 0, '{
-            crypto_params: conn2_value.crypto_params,
-            decoded_packet_number: 16'h1235
-        }, 1);
+    // Performs a write to the AXI-Lite interface.
+    task axil_write(
+        input [31:0] address,
+        input [31:0] value);
+        @(negedge clk);
+        s_axil_awaddr = address;
+        s_axil_awvalid = 1;
+        s_axil_wvalid = 1;
+        s_axil_wdata = value;
+        wait (s_axil_wready && s_axil_awready) @(posedge clk);
 
-        verify_read(conn1_key, 32'h00, 0, '{
-            crypto_params: conn1_value.crypto_params,
-            decoded_packet_number: 16'h1300
-        }, 1);
+        @(negedge clk);
+        s_axil_wvalid = 0;
+        s_axil_awvalid = 0;
 
-
-        // Delete connection 1
-        verify_delete(conn1_key, 1);
-
-
-        // Check second entry still accessible! i.e. probe chain not broken
-        verify_read(conn2_key, 32'h35, 0, '{
-            crypto_params: conn2_value.crypto_params,
-            decoded_packet_number: 16'h1235
-        }, 1);
+        wait(s_axil_bvalid) @(posedge clk);
+        s_axil_bready = 1;
+        wait(~s_axil_bvalid) @(posedge clk);
     endtask
 
-    function quic_conn_key compute_conni_key(int unsigned i);
-        automatic quic_conn_key conni_key = conn2_key;
-        conni_key.src_port = 16'(i);
-        conni_key.quic_dcid = 160'(i);
-        return conni_key;
+    // Sends a management request with the given parameters over the AXI-Lite
+    // interface, and waits for it to finish.
+    task perform_management_req(
+        // Address to write to complete the operation: indicates if it is a read or a write
+        input [31:0]                             final_addr,
+        conntable_interface::connection_params_t params);
+
+	    automatic reg [NUM_WORDS_STORAGE-1:0] [31:0] params_storage = params;
+
+        for(int i = 0; i < NUM_WORDS_STORAGE; i++) begin
+            axil_write(i*4, params_storage[NUM_WORDS_STORAGE-i-1]);
+        end
+        
+        axil_write(final_addr, 0);
+    endtask
+
+    // As above but specifically for a write request.
+    task perform_management_write(conntable_interface::connection_params_t params);
+        perform_management_req(TRIGGER_WRITE_ADDRESS, params);
+    endtask
+
+    // As above but specifically for a delete request.
+    task perform_management_delete(conntable_interface::connection_params_t params);
+        perform_management_req(TRIGGER_DELETE_ADDRESS, params);
+    endtask
+
+    // Sends a lookup request to the AXI stream.
+    task perform_lookup_req(
+        input quic_conn_key key);
+        @(negedge clk);
+        s_axis_lkup_tdata = key;
+        s_axis_lkup_tvalid = 1;
+        wait (s_axis_lkup_tready) @(posedge clk);
+        @(negedge clk);
+        s_axis_lkup_tvalid = 0;
+    endtask
+
+    // Expects the given result of a lookup on the AXI stream
+    task expect_lookup_result(
+        input quic_conn_lookup_result res);
+        wait (m_axis_lkup_tvalid) @(posedge clk);
+        assert(m_axis_lkup_tdata == res) else $error("Lookup data didn't match expected value");
+        m_axis_lkup_tready = 1;
+        wait (~m_axis_lkup_tvalid) @(posedge clk);
+    endtask
+
+    // Sends a packet number update request down the AXI stream.
+    task perform_pktnum_update_req(
+        input quic_packet_num_update_req req);
+        @(negedge clk);
+        s_axis_pktnum_update_tdata = req;
+        s_axis_pktnum_update_tvalid = 1;
+        wait (s_axis_pktnum_update_tready) @(posedge clk);
+        @(negedge clk);
+        s_axis_pktnum_update_tvalid = 0;
+    endtask
+
+    // Example connection used for tests
+    connection_params_t test_params = '{
+        src_ip: 32'h01020304,
+        dst_ip: 32'h05060708,
+        src_port: 16'h8080,
+        dst_port: 16'h4040,
+        packet_no: '1,
+        dcid_length: 8,
+        dcid: "ABCDEFGH",
+        quic_key: 32'h01010101,
+        quic_iv: 32'h02020202,
+        quic_hp_key: 32'h03030303
+    };
+
+    // Second example connection used in the tests
+    connection_params_t test_params_2 = '{
+        src_ip: 32'hA5A6A7A8,
+        dst_ip: 32'hA1A2A3A4,
+        src_port: 16'h8888,
+        dst_port: 16'h4444,
+        packet_no: 32'd2434554,
+        dcid_length: 4,
+        dcid: "ABCD",
+        quic_key:    32'hF1F1F1F1,
+        quic_iv:     32'hF2F2F2F2,
+        quic_hp_key: 32'hF3F3F3F3
+    };
+
+    function quic_conn_value get_conn_value(connection_params_t params, int slotidx);
+        return '{
+            src_ip: params.src_ip,
+            src_port: params.src_port,
+            dst_ip: params.dst_ip,
+            dst_port: params.dst_port,
+            crypto_params: '{
+                key: params.quic_key,
+                packet_protection_iv: params.quic_iv,
+                header_protection: params.quic_hp_key 
+            },
+            slot_idx: slotidx
+        };
     endfunction
 
-    function quic_conn_value compute_conni_value(int unsigned i);
-        automatic quic_conn_value conni_value = conn2_value;
-        conni_value.crypto_params.key = i;
-        return conni_value;
+    function quic_conn_key get_conn_key(connection_params_t params);
+        return '{
+            quic_dcid: params.dcid,
+            quic_dcid_length_bytes: 5'(params.dcid_length)
+        };
     endfunction
 
-    // Stores a large number of connections, and checks they can all be
-    // retrieved.
-    task many_connections_test(
-        input int unsigned num_connections
-    );
-        $display("Many connections test--");
+    // First connection should use slot 0, and the second added slot 1.
+    quic_conn_key test_params_key = get_conn_key(test_params);
+    quic_conn_value test_params_value = get_conn_value(test_params, 0);
 
-        $display("Writing connections...");
-        for(int unsigned i = 0; i < num_connections; i++) begin
-            automatic quic_conn_key conni_key = compute_conni_key(i);
-            automatic quic_conn_value conni_value = compute_conni_value(i);
-            perform_write(conni_key, conni_value);
-        end
+    quic_conn_key test_params_2_key = get_conn_key(test_params_2);
+    quic_conn_value test_params_2_value = get_conn_value(test_params_2, 1);
 
-        $display("Reading connections...");
-        for(int unsigned i = 0; i < num_connections; i++) begin
-            automatic quic_conn_key conni_key = compute_conni_key(i);
-            automatic quic_conn_value conni_value = compute_conni_value(i);
-            verify_read(conni_key, 8'h35, 0, '{
-                crypto_params: conni_value.crypto_params,
-                decoded_packet_number: 62'h1235
-            }, 1);
-        end
+    // Verifies writing and retrieving a single connection, changing
+    // its packet number, and deleting the connection.
+    task test_basicusage;
+        // Write an initial set of parameters
+        $display("Sending management write");
+        perform_management_write(test_params);
+        $display("Finished");
+
+        $display("Sending lookup req");
+        perform_lookup_req(test_params_key);
+
+
+        // Expect the same parameters back
+        $display("Expecting response");
+        expect_lookup_result('{
+            value: test_params_value,
+            most_recent_packet_num: 62'(test_params.packet_no),
+            lookup_success: 1
+        });
+        $display("Finished");
+
+        // Update the packet number
+        $display("Updating packet number");
+        perform_pktnum_update_req('{
+            slot_idx: 0,
+            // Example packet number
+            packet_num_successfully_decrypted: 62'd35
+        });
+        $display("Finished");
+
+        // Expect that the packet number has been updated.
+        $display("Sending lookup req");
+        perform_lookup_req(test_params_key);
+
+        $display("Expecting new packet number");
+        expect_lookup_result('{
+            value: test_params_value,
+            most_recent_packet_num: 62'd35,
+            lookup_success: 1
+        });
+        $display("Finished");
+
+        $display("Deleting the connection");
+        perform_management_delete(test_params);
+
+        $display("Sending lookup req");
+        perform_lookup_req(test_params_key);
+
+        $display("Expecting nomatch on lookup");
+        expect_lookup_result('{
+            value: 0,
+            most_recent_packet_num: 0,
+            lookup_success: 0
+        });
+    endtask
+
+    // Verifies that with two different connections, the parameters from one connection
+    // do not leak to the other.
+    task test_twoconnections;
+        $display("Writing connection 1");
+        perform_management_write(test_params);
+        $display("Finished");
+
+        $display("Writing connection 2");
+        perform_management_write(test_params_2);
+        perform_management_write(test_params_2);
+        $display("Finished");
+
+        $display("Sending two read operations back to back");
+        perform_lookup_req(test_params_key);
+        perform_lookup_req(test_params_2_key);
+        $display("Finished");
+
+        $display("Checking the two responses");
+        expect_lookup_result('{
+            value: test_params_value,
+            most_recent_packet_num: 62'(test_params.packet_no),
+            lookup_success: 1
+        });
+
+        expect_lookup_result('{
+            value: test_params_2_value,
+            most_recent_packet_num: 62'(test_params_2.packet_no),
+            lookup_success: 1
+        });
+
+        $display("Finished");
+    endtask
+
+    // Hammers packet number change, lookup and creation requests, and makes sure
+    // the system does not lock up.
+    task test_arbitration;
+
+    endtask
+
+    task do_reset;
+        rst = 1;
+        repeat (1000) @(negedge clk);
+        rst = 0;
     endtask
 
     initial begin
-        // Set up stock connections for use during tests
+        $display("reset");
+        do_reset();
 
-        conn1_key = '{
-            src_ip: 32'hABCDABCD,
-            src_port: 16'd8080,
-            dst_ip: 32'hCDEFCDEF,
-            dst_port: 16'd443,
-            quic_dcid: 160'hACACACAC,
-            quic_dcid_length_bytes: 4
-        };
+        $display("RUNNING BASIC USAGE TEST");
+        test_basicusage();
 
-        conn1_value = '{
-            crypto_params: quic_conn_structs::quic_crypto_params'{
-                key: CRYPTO_KEY_SIZE'('1),
-                packet_protection_iv: CRYPTO_NONCE_SIZE'('1),
-                header_protection: CRYPTO_KEY_SIZE'('1)
-            },
-            most_recent_packet_number: 62'h12FF
-        };
-        conn2_key = conn1_key;
-        conn2_value = conn1_value;
+        $display("reset");
+        do_reset();
 
-        conn2_key.quic_dcid = 160'hACACACAD; // D instead of C
-        conn2_value.most_recent_packet_number = 62'h1234;
+        $display("RUNNING TWO CONNECTIONS TEST");
+        test_twoconnections();
 
-        repeat (100) @(negedge clk);
-        rst = 0;
+       
 
-        @(posedge clk);
 
-        begin
-            read_returns_stored_test();
-            delete_notpresent_fails_test();
-            delete_prevents_later_read_test();
-            changes_packet_id_test();
-            changes_packet_id_test_nofirstread();
-            collisions_test();
+        
 
-            many_connections_test(1024 * 100);
-        end
-
-        repeat (10) @(posedge clk);
         $finish;
     end
 
-    quic_conntable #(
-        .NUM_ENTRIES(1024 * 128)
-     ) quic_conntable (
-        .clk             (clk),
-        .rst             (rst),
-        .key             (key),
-        .ready           (ready),
-        .packet_no_length(packet_no_length),
-        .packet_no       (packet_no),
-        .w_value         (w_value),
-        .op_complete     (op_complete),
-        .r_value         (r_value),
-        .r_value_v       (r_value_v),
-        .delete_v        (delete_v),
-        .start_read      (start_read),
-        .start_write     (start_write),
-        .start_delete    (start_delete)
+    quic_conntable quic_conntable (
+        .aclk                       (clk),
+        .aresetn                    (~rst),
+        .s_axis_lkup_tdata          (s_axis_lkup_tdata),
+        .s_axis_lkup_tvalid         (s_axis_lkup_tvalid),
+        .s_axis_lkup_tready         (s_axis_lkup_tready),
+        .m_axis_lkup_tdata          (m_axis_lkup_tdata),
+        .m_axis_lkup_tvalid         (m_axis_lkup_tvalid),
+        .m_axis_lkup_tready         (m_axis_lkup_tready),
+        .s_axis_pktnum_update_tdata (s_axis_pktnum_update_tdata),
+        .s_axis_pktnum_update_tvalid(s_axis_pktnum_update_tvalid),
+        .s_axis_pktnum_update_tready(s_axis_pktnum_update_tready),
+        .s_axil_awvalid             (s_axil_awvalid),
+        .s_axil_awaddr              (s_axil_awaddr),
+        .s_axil_awready             (s_axil_awready),
+        .s_axil_wvalid              (s_axil_wvalid),
+        .s_axil_wdata               (s_axil_wdata),
+        .s_axil_wready              (s_axil_wready),
+        .s_axil_bvalid              (s_axil_bvalid),
+        .s_axil_bresp               (s_axil_bresp),
+        .s_axil_bready              (s_axil_bready),
+        .s_axil_arvalid             (s_axil_arvalid),
+        .s_axil_araddr              (s_axil_araddr),
+        .s_axil_arready             (s_axil_arready),
+        .s_axil_rvalid              (s_axil_rvalid),
+        .s_axil_rdata               (s_axil_rdata),
+        .s_axil_rresp               (s_axil_rresp),
+        .s_axil_rready              (s_axil_rready)
     );
 endmodule

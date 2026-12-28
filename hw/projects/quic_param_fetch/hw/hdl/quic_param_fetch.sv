@@ -89,7 +89,7 @@ module quic_param_fetch
 
 	wire quic_early_header_parse m_axis_tuser_early;
 
-	wire quic_crypto_params crypto_params_fifo_out;
+	wire quic_crypto_paramsnext_free_slotid crypto_params_fifo_out;
 	assign m_axis_tuser = '{
 		early_parse: m_axis_tuser_early,
 		crypto_params: crypto_params_fifo_out

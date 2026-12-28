@@ -69,6 +69,17 @@ set datapath_width_byte   [expr {${datapath_width_bit}/8}]
 # Project Structure & IP Build
 #####################################
 
+create_ip -name cam -vendor xilinx.com -library ip -version 2.6 -module_name cam_0
+set_property -dict [list \
+  CONFIG.CLOCKING_MODE {SINGLE_CLOCK} \
+  CONFIG.KEY_WIDTH {165} \
+  CONFIG.LOOKUP_INTERFACE_FREQ {250.0} \
+  CONFIG.L_MEM_UNITS_AUTO_SEL {true} \
+  CONFIG.MODE {CBCAM} \
+  CONFIG.RESP_WIDTH {480} \
+] [get_ips cam_0]
+
+
 # Discover local production RTL relative to this script. Shared dependencies
 # remain explicit; simulation wrappers live separately under hw/sim.
 read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/quic_conn_structs.sv"

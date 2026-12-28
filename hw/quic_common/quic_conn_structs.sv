@@ -2,6 +2,14 @@ package quic_conn_structs;
     localparam CRYPTO_KEY_SIZE=128;
     localparam CRYPTO_NONCE_SIZE=12*8;
     localparam MAX_QUIC_DCID_LENGTH_BITS=160;
+    // A BCAM is used for the main connection storage, but a separate memory
+    // stores the most recent packet number seen by each connection,
+    // as the BCAM is not designed for high update rate, and only a small portion
+    // of the data needs to be updated.
+    // The index into this table is stored in the BCAM, and returned with the
+    // initial connection lookup. It can then be used to update the stored
+    // packet number later.
+    localparam CONN_SLOTID_SIZE=32;
 
     // A summary of the Ether/UDP/IPv4 headers of a QUIC 1-RTT packet.
     // These are extracted early on and transmitted sideband.
@@ -24,10 +32,6 @@ package quic_conn_structs;
 
     // Keys used to lookup into the connection table.
     typedef struct packed {
-        logic [31:0] src_ip;
-        logic [15:0] src_port;
-        logic [31:0] dst_ip;
-        logic [15:0] dst_port;
         // Stored left-aligned, with bytes outside of quic_dcid_length_bytes
         // set to 0.
         logic [MAX_QUIC_DCID_LENGTH_BITS-1:0] quic_dcid;
@@ -43,15 +47,28 @@ package quic_conn_structs;
 
     // Values stored in the connection table.
     typedef struct packed {
+        logic [31:0] src_ip;
+        logic [15:0] src_port;
+        logic [31:0] dst_ip;
+        logic [15:0] dst_port;
+        
         quic_crypto_params crypto_params;
-        logic [61:0] most_recent_packet_number;
+        logic [CONN_SLOTID_SIZE-1:0] slot_idx;
     } quic_conn_value;
 
     // Result of looking up in the connection table.
     typedef struct packed {
-        quic_crypto_params crypto_params;
-        logic [61:0] decoded_packet_number;
+        quic_conn_value value;
+        logic [61:0] most_recent_packet_num;
+        logic lookup_success;
     } quic_conn_lookup_result;
+
+    // Request to update the stored packet number after successfully
+    // unprotecting a packet.
+    typedef struct packed {
+        logic [CONN_SLOTID_SIZE-1:0] slot_idx;
+        logic [61:0] packet_num_successfully_decrypted;
+    } quic_packet_num_update_req;
 
     // After the QUIC header is first parsed, we have a truncated packet
     // number, a destination connection ID, and all the UDP information.
