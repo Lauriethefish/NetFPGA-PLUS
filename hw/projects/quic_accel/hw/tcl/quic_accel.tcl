@@ -137,6 +137,12 @@ set_property generate_synth_checkpoint false [get_files quic_param_fetch_ip.xci]
 reset_target all [get_ips quic_param_fetch_ip]
 generate_target all [get_ips quic_param_fetch_ip]
 
+# QUIC header protection
+create_ip -name quic_header_protect -vendor NetFPGA -library NetFPGA -module_name quic_header_protect_ip
+set_property generate_synth_checkpoint false [get_files quic_header_protect_ip.xci]
+reset_target all [get_ips quic_header_protect_ip]
+generate_target all [get_ips quic_header_protect_ip]
+
 create_ip -name xilinx_shell -vendor xilinx -library xilinx -module_name xilinx_shell_ip
 set_property CONFIG.MAX_PKT_LEN 1518 [get_ips xilinx_shell_ip]
 set_property CONFIG.NUM_QUEUE 2048 [get_ips xilinx_shell_ip]
@@ -350,7 +356,7 @@ set_property CONFIG.HAS_TLAST 1 [get_ips axis_register_slice_cmac]
 set_property CONFIG.TDATA_NUM_BYTES ${datapath_width_byte} [get_ips axis_register_slice_cmac]
 set_property CONFIG.TUSER_WIDTH 1 [get_ips axis_register_slice_cmac]
 
-# Another AXI register slice configured with standard double-register (skid buffer)
+# AXI register slice configured with standard double-register (skid buffer)
 # and 512-bit tuser (in order to fit sideband headers).
 create_ip -name axis_register_slice -vendor xilinx.com -library ip -version 1.1 -module_name axis_register_slice_wide
 
@@ -359,6 +365,16 @@ set_property CONFIG.HAS_TLAST 1 [get_ips axis_register_slice_wide]
 set_property CONFIG.REG_CONFIG 8 [get_ips axis_register_slice_wide]
 set_property CONFIG.TDATA_NUM_BYTES ${datapath_width_byte} [get_ips axis_register_slice_wide]
 set_property CONFIG.TUSER_WIDTH 512 [get_ips axis_register_slice_wide]
+
+# AXI register slice configured to fit combination of packet headers and
+# header protection key after encryption.
+create_ip -name axis_register_slice -vendor xilinx.com -library ip -version 1.1 -module_name axis_register_slice_post_encry
+
+set_property CONFIG.HAS_TKEEP 1 [get_ips axis_register_slice_post_encry]
+set_property CONFIG.HAS_TLAST 1 [get_ips axis_register_slice_post_encry]
+set_property CONFIG.REG_CONFIG 8 [get_ips axis_register_slice_post_encry]
+set_property CONFIG.TDATA_NUM_BYTES ${datapath_width_byte} [get_ips axis_register_slice_post_encry]
+set_property CONFIG.TUSER_WIDTH 575 [get_ips axis_register_slice_post_encry]
 
 
 
