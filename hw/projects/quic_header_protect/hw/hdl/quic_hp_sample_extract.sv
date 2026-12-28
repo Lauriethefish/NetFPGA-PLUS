@@ -77,6 +77,7 @@ module quic_hp_sample_extract
     // 0: first transfer, 1 second transfer, 2: some later transfer, i.e.
     // do not buffer any more data.
     reg[1:0] current_transfer_no;
+    wire aes_ecb_busy_o;
 
     // Input buffering/handling.
     always_ff @(posedge axis_clk) begin
@@ -110,18 +111,20 @@ module quic_hp_sample_extract
 
             // Compute sample when get the transfer needed to compute it
             // If on a later transfer, don't send another sample.
-            if(num_transfers_buffered == (sample_offset_r > (C_AXIS_DATA_WIDTH-AES_KEY_SIZE)/8 ? 
-                2 : 1)) begin
-                sample <= AES_KEY_SIZE'(input_buf >> (sample_offset_r*8));
-                sample_valid <= '1;
-                // Mark data as consumed, assuming no new data arrives, which will update
-                // the number of buffered transfers anyway.
-                if(!(s_axis_tvalid && s_axis_tready)) begin
-                    num_transfers_buffered <= '0;
+            if(~aes_ecb_busy_o) begin
+                if(num_transfers_buffered == (sample_offset_r > (C_AXIS_DATA_WIDTH-AES_KEY_SIZE)/8 ? 
+                    2 : 1)) begin
+                    sample <= AES_KEY_SIZE'(input_buf >> (sample_offset_r*8));
+                    sample_valid <= '1;
+                    // Mark data as consumed, assuming no new data arrives, which will update
+                    // the number of buffered transfers anyway.
+                    if(!(s_axis_tvalid && s_axis_tready)) begin
+                        num_transfers_buffered <= '0;
+                    end
+                end else begin
+                    // Mark as no longer valid if no new sample this transfer.
+                    sample_valid <= '0;
                 end
-            end else begin
-                // Mark as no longer valid if no new sample this transfer.
-                sample_valid <= '0;
             end
         end
     end
@@ -129,6 +132,9 @@ module quic_hp_sample_extract
     wire aes_cipher_text_val_o;
     wire aes_cipher_text_ack_i;
     wire [AES_KEY_SIZE-1:0] aes_cipher_text_o;
+
+    reg [AES_KEY_SIZE-1:0] aes_cipher_text_r;
+    reg                    aes_cipher_text_val_r;
 
     // Pass into AES ECB
     aes_ecb ecb
@@ -146,8 +152,15 @@ module quic_hp_sample_extract
         .aes_cipher_text_ack_i (aes_cipher_text_ack_i),
         .aes_cipher_text_val_o (aes_cipher_text_val_o),
         .aes_cipher_text_o     (aes_cipher_text_o),
-        .aes_ecb_busy_o        ()
+        .aes_ecb_busy_o        (aes_ecb_busy_o)
     );
+
+    // Only accept output from AES ECB where our output buffer is empty.
+    // NB this only allows an output every 2 cycles (the output must be cleared)
+    // first. A double buffer could bypass this, but since there is only one
+    // header sample per packet, halving the throughput is unlikely to cause
+    // issues here.
+    assign aes_cipher_text_ack_i = ~aes_cipher_text_val_r;
 
     // XPM FIFO to buffer the data while its first transfer is being protected.
     reg is_first_out_transfer;
@@ -164,10 +177,9 @@ module quic_hp_sample_extract
     // the header protection mask from AES
     wire fifo_rd_en = ~fifo_empty
         && (m_axis_tready || ~m_axis_tvalid)
-        && (!is_first_out_transfer || aes_cipher_text_val_o);
+        && (!is_first_out_transfer || aes_cipher_text_val_r);
 
-    assign s_axis_tready = ~fifo_full;
-    assign aes_cipher_text_ack_i = fifo_rd_en && is_first_out_transfer;
+    assign s_axis_tready = ~fifo_full && ~aes_ecb_busy_o;
 
     // Produce registered outputs from the FWFT FIFO.
     always_ff @(posedge axis_clk) begin
@@ -180,12 +192,14 @@ module quic_hp_sample_extract
             m_axis_tuser <= '0;
             m_axis_hp_mask <= '0;
             m_axis_tlast <= '0;
+            aes_cipher_text_r <= '0;
+            aes_cipher_text_val_r <= '0;
         end else begin
             if(fifo_rd_en) begin
                 // QUIC spec is unclear as to whether this is the first or last 5 bytes.
                 // But other sources, e.g. blog articles with examples, say it is the first 5.
                 if(is_first_out_transfer) begin
-                    m_axis_hp_mask <= aes_cipher_text_o[AES_KEY_SIZE-1:AES_KEY_SIZE-HP_MASK_SIZE];
+                    m_axis_hp_mask <= aes_cipher_text_r[AES_KEY_SIZE-1:AES_KEY_SIZE-HP_MASK_SIZE];
                 end
 
                 is_first_out_transfer <= fifo_tlast;
@@ -196,6 +210,15 @@ module quic_hp_sample_extract
                 m_axis_tlast <= fifo_tlast;
             end else if(m_axis_tready) begin
                 m_axis_tvalid <= '0;
+            end
+
+            // Accept output value from AES, or indicate output value has been
+            // consumed.
+            if(aes_cipher_text_val_o && aes_cipher_text_ack_i) begin
+                aes_cipher_text_r <= aes_cipher_text_o;
+                aes_cipher_text_val_r <= 1;
+            end else if(fifo_rd_en && is_first_out_transfer) begin
+                aes_cipher_text_val_r <= 0;
             end
         end
     end

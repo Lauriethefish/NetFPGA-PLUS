@@ -1,6 +1,6 @@
 PROJ = ${NF_PROJECT_NAME}
 PYTHON_BNRY ?= python3
-AES_GCM_CONFIG_DIR = $(NFPLUS_FOLDER)/aes-gcm/config
+AES_GCM_DIR = "$(NFPLUS_FOLDER)/aes-gcm"
 
 .PHONY: all clean aes_gcm sim simgui simclean
 
@@ -8,7 +8,10 @@ all: clean aes_gcm
 	vivado -mode batch -source tcl/quic_encrypt_ip.tcl
 
 aes_gcm:
-	cd "$(AES_GCM_CONFIG_DIR)" && "$(PYTHON_BNRY)" gcm_config.py --mode 128 --size L --pipe 0
+	cd "$(AES_GCM_DIR)/config" && "$(PYTHON_BNRY)" gcm_config.py --mode 128 --size L --pipe 0
+	rm -rf "$(AES_GCM_DIR)/src/gen_rtl_large"
+	cp -r "$(AES_GCM_DIR)/src/gen_rtl" "$(AES_GCM_DIR)/src/gen_rtl_large"
+
 
 clean:
 	rm -rf ip_*  vivado*.* *.xml xgui/ .Xil* *.*~ *.zip

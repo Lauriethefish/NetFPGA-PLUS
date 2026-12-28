@@ -1,21 +1,27 @@
 PROJ = ${NF_PROJECT_NAME}
 PYTHON_BNRY ?= python3
+AES_GCM_DIR = "$(NFPLUS_FOLDER)/aes-gcm"
 
-.PHONY: all clean sim simgui simclean
+.PHONY: all clean aes_gcm sim simgui simclean
 
-all: clean
+all: clean aes_gcm
 	vivado -mode batch -source tcl/quic_header_protect_ip.tcl
 
 clean:
 	rm -rf ip_*  vivado*.* *.xml xgui/ .Xil* *.*~ *.zip
 
-sim:	simclean
+aes_gcm:
+	cd "$(AES_GCM_DIR)/config" && "$(PYTHON_BNRY)" gcm_config.py --mode 128 --size M --pipe 0
+	rm -rf "$(AES_GCM_DIR)/src/gen_rtl_medium"
+	cp -r "$(AES_GCM_DIR)/src/gen_rtl" "$(AES_GCM_DIR)/src/gen_rtl_medium"
+
+sim:	simclean aes_gcm
 	vivado -mode batch -source ../../../projects/${PROJ}/hw/tcl/${NF_PROJECT_NAME}_sim.tcl -tclargs ${TESTNAME}
 	test -s ../test/single_expected.axi -a -s ../test/single_log.axi
 	cd ../test && $(PYTHON_BNRY) $(NFPLUS_FOLDER)/tools/scripts/nf_sim_reconcile_axi_logs.py
 
 
-simgui: simclean
+simgui: simclean aes_gcm
 	vivado -mode gui -source ../../../projects/${PROJ}/hw/tcl/$(NF_PROJECT_NAME)_sim.tcl -tclargs ${TESTNAME}
 	test -s ../test/single_expected.axi -a -s ../test/single_log.axi
 	cd ../test && $(PYTHON_BNRY) $(NFPLUS_FOLDER)/tools/scripts/nf_sim_reconcile_axi_logs.py

@@ -118,9 +118,9 @@ read_vhdl [list \
     ${aes_gcm_src}/aes_pkg.vhd \
     ${aes_gcm_src}/aes_func.vhd \
     ${aes_gcm_src}/aes_last_round.vhd \
-    ${aes_gcm_src}/gen_rtl/aes_round.vhd \
-    ${aes_gcm_src}/gen_rtl/aes_kexp.vhd \
-    ${aes_gcm_src}/gen_rtl/aes_ecb.vhd \
+    ${aes_gcm_src}/gen_rtl_large/aes_round.vhd \
+    ${aes_gcm_src}/gen_rtl_large/aes_kexp.vhd \
+    ${aes_gcm_src}/gen_rtl_large/aes_ecb.vhd \
     ${aes_gcm_src}/gcm_pkg.vhd \
     ${aes_gcm_src}/aes_icb.vhd \
     ${aes_gcm_src}/gcm_gctr.vhd \
@@ -128,7 +128,7 @@ read_vhdl [list \
     ${aes_gcm_src}/gcm_ghash.vhd \
     ${aes_gcm_src}/aes_enc_dec_ctrl.vhd \
     ${aes_gcm_src}/aes_gcm.vhd \
-    ${aes_gcm_src}/gen_rtl/top_aes_gcm.vhd]
+    ${aes_gcm_src}/gen_rtl_large/top_aes_gcm.vhd]
 
 # Discover local production RTL relative to this script. Shared dependencies
 # remain explicit; simulation wrappers live separately under hw/sim.

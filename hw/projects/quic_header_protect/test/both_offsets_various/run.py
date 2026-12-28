@@ -36,6 +36,7 @@
 
 import logging
 logging.getLogger("scapy.runtime").setLevel(logging.ERROR)
+import random
 
 from NFTest import *
 from scapy.layers.all import Raw
@@ -51,7 +52,6 @@ if isHW():
 nftest_init(sim_loop = [], hw_config = [], barriers_on_single=True)
 
 nftest_start()
-
 # set parameters
 SA = "aa:bb:cc:dd:ee:ff"
 DA = "00:ca:fe:00:00:00"
@@ -67,14 +67,15 @@ hp_key = 0xABCDABCDABCDABCDABCDABCDABCDABCD
 nftest_barrier()
 
 print("Sending now: ")
+random.seed(0)
 # Try a range of lengths and extract offsets, up to the data at the very
 # end of 2 transfers.
 # Beyond the first few transfers, the module is just a passthrough, so there
 # shouldn't be a need to test full 1500 MTU packets.
 for length in range(16, 256, 1):
     for extract_offset in range(0, min(2*64, length)-16+1):
-
-        payload = [(offset) % 256 for offset in range(length)]
+        
+        payload = list(random.randbytes(length))
         pkt = Raw(bytes(payload))
 
         # Take sample of payload as the sample_extract module should do,
