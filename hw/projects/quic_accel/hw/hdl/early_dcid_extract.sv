@@ -42,6 +42,9 @@ module early_dcid_lookup
 
     // Register inputs.
     reg [C_AXIS_DATA_WIDTH-1:0]   buf_axis_tdata;
+    wire [DCID_LENGTH*8-1:0]  buf_axis_tdata_dcid_rev = (DCID_LENGTH*8)'(buf_axis_tdata >> DCID_OFFSET_BYTES*8);
+    wire [DCID_LENGTH*8-1:0]  buf_axis_tdata_dcid = {<<8{buf_axis_tdata_dcid_rev}};
+
     reg                           buf_is_first_in_packet;
     reg                           buf_axis_tvalid;
 
@@ -51,12 +54,11 @@ module early_dcid_lookup
             buf_axis_tvalid <= 0;
             buf_is_first_in_packet <= 0;
             is_first_in_packet <= 1;
-        end else begin
             m_dcid_axis_tdata <= 0;
             m_dcid_axis_tvalid <= 0;
-
+        end else begin
             if(s_axis_tready) begin
-                m_dcid_axis_tdata <= (DCID_LENGTH*8)'(buf_axis_tdata >> DCID_OFFSET_BYTES*8);
+                m_dcid_axis_tdata <= buf_axis_tdata_dcid;
                 m_dcid_axis_tvalid <= buf_axis_tvalid && buf_is_first_in_packet;
 
                 buf_axis_tdata <= s_axis_tdata;
