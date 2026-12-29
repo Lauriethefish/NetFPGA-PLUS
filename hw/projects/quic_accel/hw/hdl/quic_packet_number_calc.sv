@@ -10,7 +10,7 @@ module quic_packet_number_calc
 )
 (
     input clk,
-    // Active low.
+    // Active high.
     input reset,
 
     input                          s_axis_tvalid,
