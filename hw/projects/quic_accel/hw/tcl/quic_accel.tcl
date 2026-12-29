@@ -44,7 +44,7 @@ set_param board.repoPaths $::env(BOARD_FILE_PATH)
 #####################################
 set datapath_width_bit    512
 set datapath_width_byte   [expr {${datapath_width_bit}/8}]
-set datapath_freq_mhz     250
+set datapath_freq_mhz     200
 #####################################
 # Project Settings
 #####################################
@@ -261,7 +261,7 @@ generate_target all [get_ips axi_crossbar_1]
 # the connection parameters IP.
 create_ip -name axi_crossbar -vendor xilinx.com -library ip -module_name axi_crossbar_dp
 set_property -dict [list \
-CONFIG.NUM_MI {2}                            \
+CONFIG.NUM_MI {3}                            \
 CONFIG.PROTOCOL {AXI4LITE}                   \
 CONFIG.CONNECTIVITY_MODE {SASD}              \
 CONFIG.R_REGISTER {1}                        \
@@ -332,8 +332,10 @@ CONFIG.M15_READ_ISSUING {1}                  \
 CONFIG.S00_SINGLE_THREAD {1}                 \
 CONFIG.M00_A00_ADDR_WIDTH {12}               \
 CONFIG.M01_A00_ADDR_WIDTH {12}               \
+CONFIG.M02_A00_ADDR_WIDTH {12}               \
 CONFIG.M00_A00_BASE_ADDR {0x0000000000000000}\
-CONFIG.M01_A00_BASE_ADDR {0x0000000000001000}] [get_ips axi_crossbar_dp]
+CONFIG.M01_A00_BASE_ADDR {0x0000000000001000}\
+CONFIG.M02_A00_BASE_ADDR {0x0000000000002000}] [get_ips axi_crossbar_dp]
 set_property generate_synth_checkpoint false [get_files axi_crossbar_dp.xci]
 reset_target all [get_ips axi_crossbar_dp]
 generate_target all [get_ips axi_crossbar_dp]
@@ -505,12 +507,14 @@ set_property generate_synth_checkpoint false [get_files clk_wiz_1.xci]
 reset_target all [get_ips clk_wiz_1]
 generate_target all [get_ips clk_wiz_1]
 
+read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/quic_conn_structs.sv"
 read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/quic_1rtt_header_gen.sv"
 read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/header_reconstructor.sv"
 read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/header_extractor.sv"
 read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/take_start_buf.sv"
 read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/add_start_buf.sv"
 read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/ip_header_calc.sv"
+read_verilog -sv "$::env(NF_DESIGN_DIR)/hw/hdl/packet_buffer.sv"
 read_verilog -sv "$::env(NF_DESIGN_DIR)/hw/hdl/early_dcid_extract.sv"
 read_verilog -sv "$::env(NF_DESIGN_DIR)/hw/hdl/quic_packet_number_calc.sv"
 read_verilog -sv "$::env(NF_DESIGN_DIR)/hw/hdl/axil_register_bank.sv"

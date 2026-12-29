@@ -36,7 +36,10 @@ module header_extractor #(
     // Maximum length of Ether+UDP+IPv4+QUIC headers in bytes.
     localparam TOTAL_HEADER_BYTES=$bits(udp_header)/8+1+20+4;
 
-    wire is_new_packet;
+    reg is_new_packet;
+
+    reg [5*8-1:0] hp_mask_r;
+    wire [5*8-1:0] hp_mask = is_new_packet ? s_axis_hp_mask : hp_mask_r;
 
     wire [TOTAL_HEADER_BYTES*8-1:0] headers_buf;
     wire [7:0] headers_buf_size;
@@ -51,9 +54,10 @@ module header_extractor #(
         headers_rev[TOTAL_HEADER_BYTES*8-$bits(udp_header)-1:0];
 
     // 1-RTT packet layoutayload_buf_num_bytes > 0
-    wire [7:0] quic_packet_type = quic_headers[MAX_QUIC_HEADER_BYTES*8-1:MAX_QUIC_HEADER_BYTES*8-8];
+    wire [7:0] quic_packet_type_hp = quic_headers[MAX_QUIC_HEADER_BYTES*8-1:MAX_QUIC_HEADER_BYTES*8-8];
+    wire [7:0] quic_packet_type = quic_packet_type_hp ^ (hp_mask[39:32] & 8'b00011111);
 
-    wire [1:0] quic_pn_len_masked = quic_packet_type[1:0] ^ s_axis_hp_mask[34:33];
+    wire [1:0] quic_pn_len_masked = quic_packet_type[1:0];
     wire [2:0] quic_packet_number_length_bytes = 3'((quic_pn_len_masked & 2'b11) + 1);
 
     reg [7:0] dcid_length_buf;
@@ -63,7 +67,7 @@ module header_extractor #(
         quic_headers << (1 + quic_dcid_length_bytes)*8;
 
     wire [31:0] max_length_packet_number_hp = quic_headers_post_dcid[MAX_QUIC_HEADER_BYTES*8-1:MAX_QUIC_HEADER_BYTES*8-32];
-    wire [31:0] max_length_packet_number = max_length_packet_number_hp ^ s_axis_hp_mask[31:0];
+    wire [31:0] max_length_packet_number = max_length_packet_number_hp ^ hp_mask[31:0];
 
     wire [31:0] quic_packet_number = quic_packet_number_length_bytes == 1 ? max_length_packet_number[31:24]
         : quic_packet_number_length_bytes == 2 ? max_length_packet_number[31:16]
@@ -118,7 +122,7 @@ module header_extractor #(
     ) header_remover (
         .axis_aclk            (axis_aclk),
         .axis_resetn          (axis_resetn),
-        .is_new_packet        (is_new_packet),
+        .is_new_packet        (),
         .s_axis_tvalid        (s_axis_tvalid),
         .s_axis_tlast         (s_axis_tlast),
         .s_axis_tready        (s_axis_tready),
@@ -137,8 +141,20 @@ module header_extractor #(
     );
 
     always_ff @(posedge axis_aclk) begin
-        if(is_new_packet) begin
-            dcid_length_buf <= quic_dcid_length_bytes;
+        if(!axis_resetn) begin
+            is_new_packet <= 1;
+            dcid_length_buf <= 0;
+            hp_mask_r <= 0;
+        end else begin
+            if(is_new_packet && s_axis_tvalid && s_axis_tready) begin
+                dcid_length_buf <= quic_dcid_length_bytes;
+                hp_mask_r <= s_axis_hp_mask;
+                is_new_packet <= 0;
+            end
+
+            if(m_axis_tvalid && m_axis_tready && m_axis_tlast) begin
+                is_new_packet <= 1;
+            end
         end
     end
 endmodule

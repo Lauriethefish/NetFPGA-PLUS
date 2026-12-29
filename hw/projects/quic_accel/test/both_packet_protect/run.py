@@ -101,14 +101,4 @@ for (pkt, expected) in zip(pkts_send, pkts_expected):
    nftest_expect_phy('nf0', expected)
 
 nftest_barrier()
-
-
-# TODO: for now not testing registers.
-#rres1 = nftest_regread_expect(NFPLUS_QUIC_ACCEL_0_NUM_TX(), NUM_PKTS)
-#rres2 = nftest_regread_expect(NFPLUS_QUIC_ACCEL_0_NUM_RX(), 0)
-#rres3 = nftest_regread_expect(NFPLUS_QUIC_ACCEL_0_NUM_TX_RAW(), NUM_PKTS)
-#rres4 = nftest_regread_expect(NFPLUS_QUIC_ACCEL_0_NUM_RX_RAW(), 0)
-#rres5 = nftest_regread_expect(NFPLUS_QUIC_ACCEL_0_MAGIC(), 0xffdafafa)
-#mres=[rres1, rres2, rres3, rres4, rres5]
-
 nftest_finish([])

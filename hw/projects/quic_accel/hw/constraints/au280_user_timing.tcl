@@ -3,22 +3,41 @@ resize_pblock pblock_port1_slices -add {SLICE_X59Y659:SLICE_X95Y719 DSP48E2_X8Y2
 add_cells_to_pblock pblock_port1_slices [get_cells [list u_top_wrapper/port1_in_slice]]
 add_cells_to_pblock pblock_port1_slices [get_cells [list u_top_wrapper/port1_out_slice]]
 
-create_pblock pblock_in_reg_slice
-resize_pblock pblock_in_reg_slice -add {SLICE_X45Y463:SLICE_X68Y476 DSP48E2_X6Y180:DSP48E2_X8Y183 RAMB18_X3Y186:RAMB18_X4Y189 RAMB36_X3Y93:RAMB36_X4Y94}
-add_cells_to_pblock pblock_in_reg_slice [get_cells [list datapath_0/in_reg_slice]]
 
-create_pblock pblock_out_packet_switch
-resize_pblock pblock_out_packet_switch -add {SLICE_X44Y453:SLICE_X68Y463 DSP48E2_X6Y176:DSP48E2_X8Y177 RAMB18_X3Y182:RAMB18_X4Y183 RAMB36_X3Y91:RAMB36_X4Y91}
-add_cells_to_pblock pblock_out_packet_switch [get_cells [list datapath_0/tx_datapath/out_packet_switch]]
+create_pblock pblock_tx_datapath
+resize_pblock pblock_tx_datapath -add {SLICE_X0Y240:SLICE_X116Y478 BUFG_GT_X0Y96:BUFG_GT_X0Y167 BUFG_GT_SYNC_X0Y60:BUFG_GT_SYNC_X0Y104 DSP48E2_X0Y90:DSP48E2_X15Y183 RAMB18_X0Y96:RAMB18_X7Y189 RAMB36_X0Y48:RAMB36_X7Y94 URAM288_X0Y64:URAM288_X1Y123}
+add_cells_to_pblock pblock_tx_datapath [get_cells [list datapath_0/tx_datapath]]
 
-create_pblock pblock_set_checksum
-resize_pblock pblock_set_checksum -add {SLICE_X44Y423:SLICE_X99Y449 DSP48E2_X6Y164:DSP48E2_X12Y173 RAMB18_X3Y170:RAMB18_X6Y179 RAMB36_X3Y85:RAMB36_X6Y89}
-add_cells_to_pblock pblock_set_checksum [get_cells [list datapath_0/tx_datapath/set_checksum]]
+create_pblock pblock_rx_datapath
+resize_pblock pblock_rx_datapath -add {SLICE_X117Y240:SLICE_X232Y479 DSP48E2_X16Y90:DSP48E2_X31Y185 RAMB18_X8Y96:RAMB18_X13Y191 RAMB36_X8Y48:RAMB36_X13Y95 URAM288_X2Y64:URAM288_X4Y127}
+add_cells_to_pblock pblock_rx_datapath [get_cells [list datapath_0/rx_datapath]]
 
-create_pblock pblock_header_calc
-resize_pblock pblock_header_calc -add {SLICE_X45Y397:SLICE_X73Y424 DSP48E2_X6Y154:DSP48E2_X9Y163 RAMB18_X3Y160:RAMB18_X4Y169 RAMB36_X3Y80:RAMB36_X4Y84}
-add_cells_to_pblock pblock_header_calc [get_cells [list datapath_0/tx_datapath/header_calc]]
+create_pblock pblock_quic_tx_encrypt
+resize_pblock pblock_quic_tx_encrypt -add {SLICE_X0Y240:SLICE_X52Y475 BUFG_GT_X0Y96:BUFG_GT_X0Y167 BUFG_GT_SYNC_X0Y60:BUFG_GT_SYNC_X0Y104 DSP48E2_X0Y90:DSP48E2_X5Y183 RAMB18_X0Y96:RAMB18_X2Y189 RAMB36_X0Y48:RAMB36_X2Y94 URAM288_X0Y64:URAM288_X0Y123}
+add_cells_to_pblock pblock_quic_tx_encrypt [get_cells [list datapath_0/tx_datapath/quic_encrypt]]
+set_property PARENT pblock_tx_datapath [get_pblocks pblock_quic_tx_encrypt]
 
-create_pblock pblock_header_reconstructor
-resize_pblock pblock_header_reconstructor -add {SLICE_X73Y382:SLICE_X116Y422 DSP48E2_X10Y148:DSP48E2_X15Y161 RAMB18_X5Y154:RAMB18_X7Y167 RAMB36_X5Y77:RAMB36_X7Y83 URAM288_X1Y104:URAM288_X1Y111}
-add_cells_to_pblock pblock_header_reconstructor [get_cells [list datapath_0/tx_datapath/header_reconstructor]]
+create_pblock pblock_quic_rx_encrypt
+resize_pblock pblock_quic_rx_encrypt -add {SLICE_X174Y237:SLICE_X232Y479 DSP48E2_X24Y90:DSP48E2_X31Y185 RAMB18_X11Y96:RAMB18_X13Y191 RAMB36_X11Y48:RAMB36_X13Y95 URAM288_X4Y64:URAM288_X4Y127}
+add_cells_to_pblock pblock_quic_rx_encrypt [get_cells [list datapath_0/rx_datapath/quic_encrypt_top]]
+set_property PARENT pblock_rx_datapath [get_pblocks pblock_quic_rx_encrypt]
+
+#create_pblock pblock_in_reg_slice
+#resize_pblock pblock_in_reg_slice -add {SLICE_X45Y463:SLICE_X68Y476 DSP48E2_X6Y180:DSP48E2_X8Y183 RAMB18_X3Y186:RAMB18_X4Y189 RAMB36_X3Y93:RAMB36_X4Y94}
+#add_cells_to_pblock pblock_in_reg_slice [get_cells [list datapath_0/in_reg_slice]]
+
+#create_pblock pblock_out_packet_switch
+#resize_pblock pblock_out_packet_switch -add {SLICE_X44Y453:SLICE_X68Y463 DSP48E2_X6Y176:DSP48E2_X8Y177 RAMB18_X3Y182:RAMB18_X4Y183 RAMB36_X3Y91:RAMB36_X4Y91}
+#add_cells_to_pblock pblock_out_packet_switch [get_cells [list datapath_0/tx_datapath/out_packet_switch]]
+
+#create_pblock pblock_set_checksum
+#resize_pblock pblock_set_checksum -add {SLICE_X44Y423:SLICE_X99Y449 DSP48E2_X6Y164:DSP48E2_X12Y173 RAMB18_X3Y170:RAMB18_X6Y179 RAMB36_X3Y85:RAMB36_X6Y89}
+#add_cells_to_pblock pblock_set_checksum [get_cells [list datapath_0/tx_datapath/set_checksum]]
+
+#create_pblock pblock_header_calc
+#resize_pblock pblock_header_calc -add {SLICE_X45Y397:SLICE_X73Y424 DSP48E2_X6Y154:DSP48E2_X9Y163 RAMB18_X3Y160:RAMB18_X4Y169 RAMB36_X3Y80:RAMB36_X4Y84}
+#add_cells_to_pblock pblock_header_calc [get_cells [list datapath_0/tx_datapath/header_calc]]
+
+#create_pblock pblock_header_reconstructor
+#resize_pblock pblock_header_reconstructor -add {SLICE_X73Y382:SLICE_X116Y422 DSP48E2_X10Y148:DSP48E2_X15Y161 RAMB18_X5Y154:RAMB18_X7Y167 RAMB36_X5Y77:RAMB36_X7Y83 URAM288_X1Y104:URAM288_X1Y111}
+#add_cells_to_pblock pblock_header_reconstructor [get_cells [list datapath_0/tx_datapath/header_reconstructor]]
