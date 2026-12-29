@@ -146,7 +146,8 @@ extra_lengths = [0, 1, 2, 3, 4, 5, -1, -2, -3, -4, -5]
 # instead of random
 # If `protect_headers` is set, then header protection will be applied to the encrypted packets.
 def generate_testcases(pkts_sent, pkts_expected, checksum=False, num_random_lengths=800,
-    decryption=False, insert_invalid_tags=False, use_sequential_packet_nums=False, protect_headers=False):
+    decryption=False, insert_invalid_tags=False, use_sequential_packet_nums=False, protect_headers=False,
+    space_packets=False):
     for i in range(0, num_random_lengths+len(extra_lengths)):
         random.seed(i)
         if use_sequential_packet_nums:
@@ -191,7 +192,7 @@ def generate_testcases(pkts_sent, pkts_expected, checksum=False, num_random_leng
             to_expect[IP].chksum = 0
         print(f"Post protection: {pkt_protected}")
 
-        to_send.time = ((1*(1e-8)) + (1e-6))
+        to_send.time = ((1*(1e-8)) + (6e-6) + (((250e-9) * i) if space_packets else 0))
         pkts_sent.append(to_send)
         if not make_tag_invalid:
             pkts_expected.append(to_expect)
