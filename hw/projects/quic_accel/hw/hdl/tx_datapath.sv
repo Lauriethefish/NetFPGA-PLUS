@@ -373,8 +373,7 @@ module tx_datapath
         .m_axis_tvalid(axis_paramfetch_tvalid),
         .m_axis_tlast (axis_paramfetch_tlast),
         // Accept from buffer only if have full packet number, assuming this is the first transfer in a packet.
-        .m_axis_tready(axis_encrypt_tready && (!post_buffer_is_new_packet || full_packet_no_valid)
-            && s_axis_pktnum_update_tready)
+        .m_axis_tready(axis_encrypt_tready && (!post_buffer_is_new_packet || (full_packet_no_valid && s_axis_pktnum_update_tready)))
     );
 
     // Small FIFO to store packet number before response generated from conntable.
@@ -460,7 +459,8 @@ module tx_datapath
         .s_axis_tkeep (axis_paramfetch_tkeep),
         .s_axis_tuser (axis_paramfetch_tuser),
         .s_axis_tvalid(axis_paramfetch_tvalid && 
-            (!post_buffer_is_new_packet || full_packet_no_valid)),
+            (!post_buffer_is_new_packet || (full_packet_no_valid
+            && s_axis_pktnum_update_tready))),
         .s_axis_tready(axis_encrypt_tready),
         .s_axis_tlast (axis_paramfetch_tlast),
         .m_axis_tdata (axis_encrypted_tdata),
