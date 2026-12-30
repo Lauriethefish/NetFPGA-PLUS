@@ -39,6 +39,14 @@ create_project -name ${top} -force -dir ${proj_dir} -part ${device}
 set_property source_mgmt_mode DisplayOnly [current_project]
 set_property top ${top} [current_fileset]
 
+create_ip -name axis_register_slice -vendor xilinx.com -library ip -version 1.1 -module_name axis_register_slice_wide
+
+set_property CONFIG.HAS_TKEEP 1 [get_ips axis_register_slice_wide]
+set_property CONFIG.HAS_TLAST 1 [get_ips axis_register_slice_wide]
+set_property CONFIG.REG_CONFIG 8 [get_ips axis_register_slice_wide]
+set_property CONFIG.TDATA_NUM_BYTES ${datapath_width_byte} [get_ips axis_register_slice_wide]
+set_property CONFIG.TUSER_WIDTH 653 [get_ips axis_register_slice_wide]
+
 read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/inter_structs.sv"
 read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/quic_conn_structs.sv"
 read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/take_start_buf.sv"

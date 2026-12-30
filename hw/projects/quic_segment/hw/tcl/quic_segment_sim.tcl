@@ -72,6 +72,14 @@ set_property -dict [list CONFIG.OUTPUT_FILE $::env(NF_DESIGN_DIR)/test/single_lo
 reset_target all [get_ips quic_segment_axis_sim_record_ip0]
 generate_target all [get_ips quic_segment_axis_sim_record_ip0]
 
+create_ip -name axis_register_slice -vendor xilinx.com -library ip -version 1.1 -module_name axis_register_slice_wide
+
+set_property CONFIG.HAS_TKEEP 1 [get_ips axis_register_slice_wide]
+set_property CONFIG.HAS_TLAST 1 [get_ips axis_register_slice_wide]
+set_property CONFIG.REG_CONFIG 8 [get_ips axis_register_slice_wide]
+set_property CONFIG.TDATA_NUM_BYTES ${datapath_width_byte} [get_ips axis_register_slice_wide]
+set_property CONFIG.TUSER_WIDTH 653 [get_ips axis_register_slice_wide]
+
 #####################################
 # Project Structure & IP Build
 #####################################
@@ -146,4 +154,4 @@ set_property generic $sim_parameters [get_filesets sim_1]
 puts "Simulation parameter overrides: $sim_parameters"
 
 launch_simulation -simset sim_1 -mode behavioral
-run 1000000us
+run 10000us

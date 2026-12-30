@@ -131,8 +131,9 @@ module payload_splitter #(
     // This is the last transfer in the segment if we can send at most one more transfer of
     // data, or if we have had all the input data and we're about to empty the
     // buffer.
+    // TODO: Arguably, second condition should not be necessary, assuming the length of the payload is correct.
     assign m_axis_tlast = bytes_sendable <= C_AXIS_DATA_WIDTH/8
-        || (is_last_segment && (payload_buf_size <= C_AXIS_DATA_WIDTH/8));
+        || (is_last_segment && (payload_buf_size <= C_AXIS_DATA_WIDTH/8) && is_new_input_packet);
     wire [7:0] m_axis_tvalid_bytes = m_axis_tlast ? bytes_sendable : C_AXIS_DATA_WIDTH/8;
     assign m_axis_tkeep = (1 << m_axis_tvalid_bytes) - 1;
 
@@ -196,8 +197,8 @@ module payload_splitter #(
                 payload_bytes_left_to_send <= payload_bytes_left_to_send - segment_payload_bytes;
                 payload_bytes_sent <= payload_bytes_sent + segment_payload_bytes;
             end else begin
-                payload_buf <= (payload_buf >> (take_from_output_buf*C_AXIS_DATA_WIDTH))
-                    | (insert_into_output_buf*(s_axis_tdata_filtered << payload_buf_size_after_take*8));
+                payload_buf <= (payload_buf >> (take_from_output_buf ? C_AXIS_DATA_WIDTH : 0))
+                    | (insert_into_output_buf ? (s_axis_tdata_filtered << payload_buf_size_after_take*8) : 0);
 
                 payload_buf_size <= payload_buf_size_after_take + insert_into_output_buf*s_axis_tkeep_bytes;
                 bytes_sent_in_segment <= bytes_sent_in_segment + take_from_output_buf*(C_AXIS_DATA_WIDTH/8);

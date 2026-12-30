@@ -14,7 +14,7 @@ module top_sim (
     wire [31:0] packet_count;
     wire barrier_req;
 
-    quic_segment dut (
+    quic_segment_sim dut (
         .axis_aclk(axis_aclk),
         .axis_resetn(axis_resetn),
         .s_axis_tdata(axis_i_tdata),
