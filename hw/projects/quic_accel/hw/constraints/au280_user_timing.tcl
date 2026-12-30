@@ -13,14 +13,13 @@ resize_pblock pblock_rx_datapath -add {SLICE_X117Y240:SLICE_X232Y479 DSP48E2_X16
 add_cells_to_pblock pblock_rx_datapath [get_cells [list datapath_0/rx_datapath]]
 
 create_pblock pblock_quic_tx_encrypt
-resize_pblock pblock_quic_tx_encrypt -add {SLICE_X0Y240:SLICE_X52Y475 BUFG_GT_X0Y96:BUFG_GT_X0Y167 BUFG_GT_SYNC_X0Y60:BUFG_GT_SYNC_X0Y104 DSP48E2_X0Y90:DSP48E2_X5Y183 RAMB18_X0Y96:RAMB18_X2Y189 RAMB36_X0Y48:RAMB36_X2Y94 URAM288_X0Y64:URAM288_X0Y123}
+resize_pblock pblock_quic_tx_encrypt -add {SLICE_X0Y239:SLICE_X71Y476 BUFG_GT_X0Y96:BUFG_GT_X0Y167 BUFG_GT_SYNC_X0Y60:BUFG_GT_SYNC_X0Y104 DSP48E2_X0Y90:DSP48E2_X8Y183 RAMB18_X0Y96:RAMB18_X4Y189 RAMB36_X0Y48:RAMB36_X4Y94 URAM288_X0Y64:URAM288_X0Y123}
 add_cells_to_pblock pblock_quic_tx_encrypt [get_cells [list datapath_0/tx_datapath/quic_encrypt]]
-set_property PARENT pblock_tx_datapath [get_pblocks pblock_quic_tx_encrypt]
 
 create_pblock pblock_quic_rx_encrypt
-resize_pblock pblock_quic_rx_encrypt -add {SLICE_X174Y237:SLICE_X232Y479 DSP48E2_X24Y90:DSP48E2_X31Y185 RAMB18_X11Y96:RAMB18_X13Y191 RAMB36_X11Y48:RAMB36_X13Y95 URAM288_X4Y64:URAM288_X4Y127}
+resize_pblock pblock_quic_rx_encrypt -add {SLICE_X152Y240:SLICE_X232Y479 DSP48E2_X21Y90:DSP48E2_X31Y185 RAMB18_X11Y96:RAMB18_X13Y191 RAMB36_X11Y48:RAMB36_X13Y95 URAM288_X3Y64:URAM288_X4Y127}
 add_cells_to_pblock pblock_quic_rx_encrypt [get_cells [list datapath_0/rx_datapath/quic_encrypt_top]]
-set_property PARENT pblock_rx_datapath [get_pblocks pblock_quic_rx_encrypt]
+
 
 #create_pblock pblock_in_reg_slice
 #resize_pblock pblock_in_reg_slice -add {SLICE_X45Y463:SLICE_X68Y476 DSP48E2_X6Y180:DSP48E2_X8Y183 RAMB18_X3Y186:RAMB18_X4Y189 RAMB36_X3Y93:RAMB36_X4Y94}
