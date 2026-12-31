@@ -59,13 +59,13 @@ module stream_frame_parser #(
     wire [61:0] stream_data_offset;
     wire [61:0] stream_data_length;
 
-    wire [$clog2(C_AXIS_DATA_WIDTH/8)-1:0] post_stream_id_offset;
-    wire [$clog2(C_AXIS_DATA_WIDTH/8)-1:0] post_offset_offset;
+    wire [$clog2(MAX_STREAM_FRAME_HEADER_LEN)-1:0] post_stream_id_offset;
+    wire [$clog2(MAX_STREAM_FRAME_HEADER_LEN)-1:0] post_offset_offset;
     // This is also the size of the header.    
-    wire [$clog2(C_AXIS_DATA_WIDTH/8)-1:0] post_length_offset;
+    wire [$clog2(MAX_STREAM_FRAME_HEADER_LEN)-1:0] post_length_offset;
 
-    wire [$clog2(C_AXIS_DATA_WIDTH/8)-1:0] post_offset_parsed_offset;
-    wire [$clog2(C_AXIS_DATA_WIDTH/8)-1:0] post_length_parsed_offset;
+    wire [$clog2(MAX_STREAM_FRAME_HEADER_LEN)-1:0] post_offset_parsed_offset;
+    wire [$clog2(MAX_STREAM_FRAME_HEADER_LEN)-1:0] post_length_parsed_offset;
 
     wire have_enough_payload_bytes =
         post_length_offset <= s_axis_tuser.payload_length;
@@ -92,28 +92,44 @@ module stream_frame_parser #(
         stream_id_and_offset_size: post_offset_offset - 1
     };
 
+    wire [3*64-1:0] stream_id_input = buffered_headers[MAX_STREAM_FRAME_HEADER_LEN*8-1:8];
+    wire [3*64-1:0] stream_id_output;
+
+    wire [2*64-1:0] stream_offset_input;
+    wire [2*64-1:0] stream_offset_output;
+    assign stream_offset_input = stream_id_output[2*64-1:0];
+
+    wire [1*64-1:0] stream_data_len_input;
+    assign stream_data_len_input = has_offset ? stream_offset_output[1*64-1:0] : stream_id_output[1*64-1:0];
+
     varint_parse #(
-        .INPUT_WIDTH(C_AXIS_DATA_WIDTH)
+        .INPUT_WIDTH(3*64),
+        .OFFSETS_WIDTH($clog2(MAX_STREAM_FRAME_HEADER_LEN))
     ) stream_id_parser (
-        .in_data           (buffered_headers),
+        .in_data           (stream_id_input),
+        .shifted_payload(stream_id_output),
         .varint_offset     (1), // After the frame type
         .out_val           (stream_id),
         .post_varint_offset(post_stream_id_offset)
     );
 
     varint_parse #(
-        .INPUT_WIDTH(C_AXIS_DATA_WIDTH)
+        .INPUT_WIDTH(2*64),
+        .OFFSETS_WIDTH($clog2(MAX_STREAM_FRAME_HEADER_LEN))
     ) stream_data_offset_parser (
-        .in_data           (buffered_headers),
+        .in_data           (stream_offset_input),
+        .shifted_payload(stream_offset_output),
         .varint_offset     (post_stream_id_offset),
         .out_val           (stream_data_offset),
         .post_varint_offset(post_offset_parsed_offset)
     );
 
     varint_parse #(
-        .INPUT_WIDTH(C_AXIS_DATA_WIDTH)
+        .INPUT_WIDTH(1*64),
+        .OFFSETS_WIDTH($clog2(MAX_STREAM_FRAME_HEADER_LEN))
     ) stream_data_len_parser (
-        .in_data           (buffered_headers),
+        .in_data           (stream_data_len_input),
+        .shifted_payload(),
         .varint_offset     (post_offset_offset),
         .out_val           (stream_data_length),
         .post_varint_offset(post_length_parsed_offset)
