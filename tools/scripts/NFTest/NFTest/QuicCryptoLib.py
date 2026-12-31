@@ -53,14 +53,18 @@ def protect_quic_1rtt_headers(packet):
     raw_payload = list(bytes(quic_packet.payload))
 
     # Sample payload as though packet number is full length
-    if quic_packet.PacketNumber < 0x100:
-        packet_no_length = 1
-    elif quic_packet.PacketNumber < 0x10000:
-        packet_no_length = 2
-    elif quic_packet.PacketNumber < 0x1000000:
-        packet_no_length = 3
+    if quic_packet.PacketNumberLen is None:
+        if quic_packet.PacketNumber < 0x100:
+            packet_no_length = 1
+        elif quic_packet.PacketNumber < 0x10000:
+            packet_no_length = 2
+        elif quic_packet.PacketNumber < 0x1000000:
+            packet_no_length = 3
+        else:
+            packet_no_length = 4
     else:
-        packet_no_length = 4
+        packet_no_length = quic_packet.PacketNumberLen + 1
+
     sample_start = 4 - packet_no_length
     sample = raw_payload[sample_start:sample_start+16]
     if len(sample) < 16:
@@ -147,8 +151,10 @@ extra_lengths = [0, 1, 2, 3, 4, 5, -1, -2, -3, -4, -5]
 # If `protect_headers` is set, then header protection will be applied to the encrypted packets.
 def generate_testcases(pkts_sent, pkts_expected, checksum=False, num_random_lengths=800,
     decryption=False, insert_invalid_tags=False, use_sequential_packet_nums=False, protect_headers=False,
-    space_packets=False):
-    for i in range(0, num_random_lengths+len(extra_lengths)):
+    space_packets=False,
+    only_random=False):
+    # Shrink MTU to account for 
+    for i in range(0, num_random_lengths+(len(extra_lengths) if not only_random else 0)):
         random.seed(i)
         if use_sequential_packet_nums:
             packet_no = i
@@ -157,7 +163,8 @@ def generate_testcases(pkts_sent, pkts_expected, checksum=False, num_random_leng
         pkt = Ether(src=SA, dst=DA)/IP(src=SRC_IP, dst=DST_IP, ttl=TTL, id=1)/UDP(sport=8080, dport=4040)
         pkt = pkt/QUIC_1RTT(DstConnID="ABCDEFGH", PacketNumber=packet_no)
         headers_len = len(bytes(pkt))
-        max_payload_len = mtu - headers_len
+        # Account for AEAD tag when computing maximum allowed number of bytes.
+        max_payload_len = mtu - 16 - headers_len
 
         if i >= num_random_lengths:
             j = i - num_random_lengths
