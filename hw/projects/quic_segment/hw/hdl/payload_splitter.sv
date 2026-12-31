@@ -66,16 +66,13 @@ module payload_splitter #(
         + 1;
 
     wire [31:0] segment_packet_no = quic_header.quic_trunc_packet_number + segment_no;
-    wire [2:0] segment_packet_number_len = segment_packet_no <= 8'hff
-        ? 1 : segment_packet_no <= 16'hffff
-        ? 2 : segment_packet_no <= 24'hffffff
-        ? 3 : 4;
+    wire [2:0] segment_packet_number_len = 3'(quic_header.quic_trunc_packet_number_length) + 1;
 
     wire [7:0] quic_headers_len = 
         quic_header.quic_dcid_length + segment_packet_number_len + 1 // 1-RTT fields
         + segment_stream_header_length;
 
-    wire [15:0] max_segment_payload_bytes = MTU - quic_headers_len - $bits(udp_header)/8;
+    wire [15:0] max_segment_payload_bytes = MTU - quic_headers_len - 16 - $bits(udp_header)/8;
     wire [15:0] segment_payload_bytes =
         max_segment_payload_bytes > payload_bytes_left_to_send ? payload_bytes_left_to_send : max_segment_payload_bytes;
     wire is_last_segment = payload_bytes_left_to_send <= max_segment_payload_bytes;
