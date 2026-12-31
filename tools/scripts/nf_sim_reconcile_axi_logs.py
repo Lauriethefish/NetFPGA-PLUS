@@ -56,6 +56,8 @@ def reconcile_axi( log_pkts, exp_pkts ):
             print(f"DIFFERS: packet no {i}: {logged} vs {expected}!")
             print(f"EXPECTED: {bytes(expected).hex()}")
             print(f"LOGGED__: {bytes(logged).hex()}")
+            print(f"Expected length: {len(bytes(expected))}")
+            print(f"Logged length: {len(bytes(logged))}")
             if UDP in logged.getlayer(2):
                 print(f"Checksum: {logged.getlayer(2)[UDP].chksum} vs {expected.getlayer(2)[UDP].chksum}")
 
