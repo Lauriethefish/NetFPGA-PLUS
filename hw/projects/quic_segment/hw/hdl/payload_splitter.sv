@@ -46,8 +46,7 @@ module payload_splitter #(
     localparam unsigned MTU = 1500;
 
     // Compute length of 1-RTT and stream header.
-    wire [61:0] stream_offset = (stream_header_reg.has_offset ? stream_header_reg.offset : 0)
-        + payload_bytes_sent;
+    reg [61:0] stream_offset;
     wire [4:0] stream_offset_length = stream_offset == 0 ? 0 :
         stream_offset < (1 << (8*1-2)) ? 1 :
         stream_offset < (1 << (8*2-2)) ? 2 :
@@ -152,6 +151,7 @@ module payload_splitter #(
             payload_bytes_left_to_send <= '0;
             payload_bytes_sent <= '0;
             stream_header_reg <= '0;
+            stream_offset <= '0;
             segment_no <= '0;
             quic_header_reg <= '0;
         end else begin
@@ -161,10 +161,11 @@ module payload_splitter #(
                 if(ready_for_input_packet) begin
                     quic_header_reg <= s_axis_tuser;
                     stream_header_reg <= s_axis_stream_header;
-                    payload_bytes_left_to_send <= s_axis_stream_header.has_len
-                        ? s_axis_stream_header.length : (s_axis_tuser.payload_length - s_axis_stream_header.stream_id_and_offset_size - 1);
+                    payload_bytes_left_to_send <= 16'(s_axis_stream_header.has_len
+                        ? s_axis_stream_header.length : (s_axis_tuser.payload_length - s_axis_stream_header.stream_id_and_offset_size - 1));
                     payload_bytes_sent <= '0;
                     segment_no <= '0;
+                    stream_offset <= s_axis_stream_header.has_offset ? s_axis_stream_header.offset : 0;
 
                     ready_for_input_packet <= '0;
                 end
@@ -186,6 +187,7 @@ module payload_splitter #(
             if(m_axis_tlast && m_axis_tvalid && m_axis_tready) begin
                 payload_buf <= payload_buf >> m_axis_tvalid_bytes*8;
                 payload_buf_size <= payload_buf_size - m_axis_tvalid_bytes;
+                stream_offset <= stream_offset + segment_payload_bytes;
                 bytes_sent_in_segment <= '0;
                 segment_no <= segment_no + 1;
                 payload_bytes_left_to_send <= payload_bytes_left_to_send - segment_payload_bytes;
