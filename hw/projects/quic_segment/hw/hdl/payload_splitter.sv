@@ -45,12 +45,19 @@ module payload_splitter #(
     localparam unsigned BUFFER_SIZE = C_AXIS_DATA_WIDTH*2;
     localparam unsigned MTU = 1500;
 
+    function logic [4:0] compute_streamoffset_len(logic [61:0] offset);
+        return offset == 0 ? 0 : // Do not store 0 stream offsets
+            offset < (1 << (8*1-2)) ? 1 :
+            offset < (1 << (8*2-2)) ? 2 :
+            offset < (1 << (8*4-2)) ? 4 : 8;
+    endfunction
+
     // Compute length of 1-RTT and stream header.
     reg [61:0] stream_offset;
-    wire [4:0] stream_offset_length = stream_offset == 0 ? 0 :
-        stream_offset < (1 << (8*1-2)) ? 1 :
-        stream_offset < (1 << (8*2-2)) ? 2 :
-        stream_offset < (1 << (8*4-2)) ? 4 : 8;
+    reg [4:0] stream_offset_length;
+
+    wire [61:0] initial_offset = s_axis_stream_header.has_offset ? s_axis_stream_header.offset : 0;
+    wire [4:0] initial_offset_length = compute_streamoffset_len(initial_offset);
 
 
     // Do not store the length of each segment: the generated segments will
@@ -68,8 +75,12 @@ module payload_splitter #(
         s_axis_tuser.quic_dcid_length + segment_packet_number_len + 1 // 1-RTT fields
         + segment_stream_header_length_no_offset;
 
+    wire [15:0] initial_max_segment_payload_bytes_no_offset = 16'(MTU - quic_headers_len_no_offset - 16 - $bits(udp_header)/8);
+
+    wire [15:0] first_segment_max_segment_payload_bytes = initial_max_segment_payload_bytes_no_offset - initial_offset_length;
+
+    reg [15:0] max_segment_payload_bytes;
     reg [15:0] max_segment_payload_bytes_no_offset;
-    wire [15:0] max_segment_payload_bytes = max_segment_payload_bytes_no_offset - stream_offset_length;
 
     wire [15:0] segment_payload_bytes = payload_bytes_left_to_send <= max_segment_payload_bytes ? payload_bytes_left_to_send : max_segment_payload_bytes;
     wire is_last_segment = payload_bytes_left_to_send <= max_segment_payload_bytes;
@@ -152,9 +163,11 @@ module payload_splitter #(
             payload_bytes_left_to_send <= '0;
             payload_bytes_sent <= '0;
             stream_header_reg <= '0;
+            stream_offset_length <= '0;
             stream_offset <= '0;
             segment_no <= '0;
             quic_header_reg <= '0;
+            max_segment_payload_bytes <= '0;
             max_segment_payload_bytes_no_offset <= '0;
         end else begin
             if(s_axis_tvalid && s_axis_tready) begin
@@ -167,9 +180,10 @@ module payload_splitter #(
                         ? s_axis_stream_header.length : (s_axis_tuser.payload_length - s_axis_stream_header.stream_id_and_offset_size - 1));
                     payload_bytes_sent <= '0;
                     segment_no <= '0;
-                    max_segment_payload_bytes_no_offset <= 16'(MTU - quic_headers_len_no_offset - 16 - $bits(udp_header)/8);
-
-                    stream_offset <= s_axis_stream_header.has_offset ? s_axis_stream_header.offset : 0;
+                    max_segment_payload_bytes <= first_segment_max_segment_payload_bytes;
+                    max_segment_payload_bytes_no_offset <= initial_max_segment_payload_bytes_no_offset;
+                    stream_offset <= initial_offset;
+                    stream_offset_length = initial_offset_length;
 
                     ready_for_input_packet <= '0;
                 end
@@ -192,6 +206,8 @@ module payload_splitter #(
                 payload_buf <= payload_buf >> m_axis_tvalid_bytes*8;
                 payload_buf_size <= payload_buf_size - m_axis_tvalid_bytes;
                 stream_offset <= stream_offset + segment_payload_bytes;
+                stream_offset_length <= compute_streamoffset_len(stream_offset + segment_payload_bytes);
+                max_segment_payload_bytes <= max_segment_payload_bytes_no_offset - compute_streamoffset_len(stream_offset + segment_payload_bytes);
                 bytes_sent_in_segment <= '0;
                 segment_no <= segment_no + 1;
                 payload_bytes_left_to_send <= payload_bytes_left_to_send - segment_payload_bytes;
