@@ -48,6 +48,26 @@ module rx_datapath
     output                                    S_AXI_BVALID,
     output                                    S_AXI_AWREADY,
 
+    output reg [31:0] axis_offload_count,
+    output reg [31:0] m_axis_dcid_count,
+    output reg [31:0] s_axis_lkup_count,
+    output reg [31:0] m_axis_lkup_count,
+    output reg [31:0] s_axis_pktnum_update_count,
+    output reg [31:0] s_axis_sample_extract_count,
+    output reg [31:0] m_axis_sample_extract_count,
+    output reg [31:0] m_axis_buf_count,
+    output reg [31:0] m_axis_header_extract_count,
+    output reg [31:0] m_axis_header_extract_r_count,
+    output reg [31:0] m_axis_bypass_count,
+    output reg [31:0] m_axis_offload_res_count,
+    output reg [31:0] s_axis_encrypt_count,
+    output reg [31:0] axis_encrypted_count,
+    output reg [31:0] axis_encrypted_output_count,
+    output reg [31:0] axis_encrypted_lookup_count,
+    output reg [31:0] axis_encrypted_r_count,
+    output reg [31:0] axis_pn_update_tready_count,
+
+
     // Input interface from physical reception (CMAC)
     input [C_AXIS_DATA_WIDTH - 1:0]           s_axis_phy_tdata,
     input [((C_AXIS_DATA_WIDTH / 8)) - 1:0]   s_axis_phy_tkeep,
@@ -373,13 +393,15 @@ module rx_datapath
 
     header_extractor #(
         .C_AXIS_DATA_WIDTH (C_AXIS_DATA_WIDTH),
-        .C_AXIS_TUSER_WIDTH(C_AXIS_TUSER_WIDTH)
+        .C_AXIS_TUSER_WIDTH(0)
      ) header_extractor (
         .axis_aclk     (axis_aclk),
         .axis_resetn   (axis_resetn),
         .s_axis_tdata  (m_axis_sample_extract_tdata),
         .s_axis_tkeep  (m_axis_sample_extract_tkeep),
-        .s_axis_tuser  ({(C_AXIS_TUSER_WIDTH-8-16)'('0), 8'(QUIC_DCID_LENGTH_BYTES), m_axis_sample_extract_tuser[15:0]}),
+        .s_axis_tuser_packet_size(m_axis_sample_extract_tuser[15:0]),
+        .s_axis_tuser_dcid_length(8'(QUIC_DCID_LENGTH_BYTES)),
+        .s_axis_tuser_generic('0),
         .s_axis_hp_mask(m_axis_sample_extract_hp_mask),
         .s_axis_tvalid (m_axis_sample_extract_tvalid),
         .s_axis_tready (m_axis_sample_extract_tready),
@@ -387,6 +409,7 @@ module rx_datapath
         .m_axis_tdata  (m_axis_header_extract_tdata),
         .m_axis_tkeep  (m_axis_header_extract_tkeep),
         .m_axis_tuser  (m_axis_header_extract_tuser),
+        .m_axis_tuser_generic(),
         .m_axis_tvalid (m_axis_header_extract_tvalid),
         .m_axis_tready (m_axis_header_extract_tready),
         .m_axis_tlast  (m_axis_header_extract_tlast)
@@ -521,10 +544,41 @@ module rx_datapath
         .m_axis_tlast (axis_encrypted_tlast)
     );
 
+    wire [C_AXIS_DATA_WIDTH - 1:0]         axis_encrypted_lookup_tdata;
+    wire [((C_AXIS_DATA_WIDTH / 8)) - 1:0] axis_encrypted_lookup_tkeep;
+    wire quic_hp_only_header_parse         axis_encrypted_lookup_tuser;
+    wire                                   axis_encrypted_lookup_tvalid;
+    wire                                   axis_encrypted_lookup_tready;
+    wire                                   axis_encrypted_lookup_tlast;
+
+    wire [C_AXIS_DATA_WIDTH - 1:0]         axis_encrypted_output_tdata;
+    wire [((C_AXIS_DATA_WIDTH / 8)) - 1:0] axis_encrypted_output_tkeep;
+    wire quic_hp_only_header_parse         axis_encrypted_output_tuser;
+    wire                                   axis_encrypted_output_tvalid;
+    wire                                   axis_encrypted_output_tready;
+    wire                                   axis_encrypted_output_tlast;
+
+    axis_broadcaster_rx_post_encry post_encry_broadcast
+    (
+        .aclk(axis_aclk),
+        .aresetn(axis_resetn),
+        .s_axis_tdata (axis_encrypted_tdata),
+        .s_axis_tvalid(axis_encrypted_tvalid),
+        .s_axis_tuser (axis_encrypted_tuser),
+        .s_axis_tlast (axis_encrypted_tlast),
+        .s_axis_tkeep (axis_encrypted_tkeep),
+        .s_axis_tready(axis_encrypted_tready),
+
+        .m_axis_tdata({ axis_encrypted_output_tdata,  axis_encrypted_lookup_tdata}),
+        .m_axis_tvalid({axis_encrypted_output_tvalid, axis_encrypted_lookup_tvalid}),
+        .m_axis_tuser({ axis_encrypted_output_tuser,  axis_encrypted_lookup_tuser}),
+        .m_axis_tlast({ axis_encrypted_output_tlast,  axis_encrypted_lookup_tlast}),
+        .m_axis_tkeep({ axis_encrypted_output_tkeep,  axis_encrypted_lookup_tkeep}),
+        .m_axis_tready({axis_encrypted_output_tready, axis_encrypted_lookup_tready})
+    );
+
     // Pass the packet numbers of successfully decrypted packets
     // back to the lookup IP, to help with parsing future packets.
-
-    // (TODO)
 
     reg encrypted_is_new_packet;
 
@@ -532,24 +586,17 @@ module rx_datapath
         if(!axis_resetn) begin
             encrypted_is_new_packet <= 1;
         end else begin
-            if(axis_encrypted_tready && axis_encrypted_tvalid) begin
+            if(axis_encrypted_lookup_tready && axis_encrypted_lookup_tvalid) begin
                 encrypted_is_new_packet <= axis_encrypted_tlast;
             end
         end
     end
-
-    wire encry_reg_slice_tready;
-    wire encry_reg_slice_tvalid;
     
-    assign s_axis_pktnum_update_tdata = quic_packet_num_update_req'(axis_encrypted_tuser.hp_key);
-    assign s_axis_pktnum_update_tvalid = axis_encrypted_tvalid && encrypted_is_new_packet
-        && encry_reg_slice_tready;
+    // Only produce packet number updates on the first transfer of each packet.
+    assign s_axis_pktnum_update_tdata = quic_packet_num_update_req'(axis_encrypted_lookup_tuser.hp_key);
+    assign s_axis_pktnum_update_tvalid = axis_encrypted_lookup_tvalid && encrypted_is_new_packet;
+    assign axis_encrypted_lookup_tready = s_axis_pktnum_update_tready || !encrypted_is_new_packet;
 
-    assign axis_encrypted_tready = (!encrypted_is_new_packet || s_axis_pktnum_update_tready)
-        && encry_reg_slice_tready;
-
-    assign encry_reg_slice_tvalid = (!encrypted_is_new_packet || s_axis_pktnum_update_tready)
-        && axis_encrypted_tvalid;
     
 
     // Stage 8: header reconstruction.
@@ -567,12 +614,12 @@ module rx_datapath
     axis_register_slice_wide post_encry_reg_slice (
         .aclk         (axis_aclk),
         .aresetn      (axis_resetn),
-        .s_axis_tvalid(encry_reg_slice_tvalid),
-        .s_axis_tdata (axis_encrypted_tdata),
-        .s_axis_tkeep (axis_encrypted_tkeep),
-        .s_axis_tuser (512'(axis_encrypted_tuser.early_parse)),
-        .s_axis_tlast (axis_encrypted_tlast),
-        .s_axis_tready(encry_reg_slice_tready),
+        .s_axis_tvalid(axis_encrypted_output_tvalid),
+        .s_axis_tdata (axis_encrypted_output_tdata),
+        .s_axis_tkeep (axis_encrypted_output_tkeep),
+        .s_axis_tuser (512'(axis_encrypted_output_tuser.early_parse)),
+        .s_axis_tlast (axis_encrypted_output_tlast),
+        .s_axis_tready(axis_encrypted_output_tready),
         .m_axis_tvalid(axis_encrypted_r_tvalid),
         .m_axis_tdata (axis_encrypted_r_tdata),
         .m_axis_tkeep (axis_encrypted_r_tkeep),
@@ -626,4 +673,99 @@ module rx_datapath
         .m_axis_tready(m_axis_dma_tready)
 
     );
+
+    always_ff @(posedge axis_aclk) begin
+        if(!axis_resetn) begin
+            axis_offload_count <= 0;
+            m_axis_dcid_count <= 0;
+            s_axis_lkup_count <= 0;
+            m_axis_lkup_count <= 0;
+            s_axis_pktnum_update_count <= 0;
+            s_axis_sample_extract_count <= 0;
+            m_axis_sample_extract_count <= 0;
+            m_axis_buf_count <= 0;
+            m_axis_header_extract_count <= 0;
+            m_axis_header_extract_r_count <= 0;
+            m_axis_bypass_count <= 0;
+            m_axis_offload_res_count <= 0;
+            s_axis_encrypt_count <= 0;
+            axis_encrypted_count <= 0;
+            axis_encrypted_lookup_count <= 0;
+            axis_encrypted_output_count <= 0;
+            axis_encrypted_r_count <= 0;
+            axis_pn_update_tready_count <= 0;
+        end else begin
+            if(axis_offload_tvalid && axis_offload_tready && axis_offload_tlast) begin
+                axis_offload_count <= axis_offload_count + 1;
+            end
+
+            if(m_dcid_axis_tvalid && m_dcid_axis_tready) begin
+                m_axis_dcid_count <= m_axis_dcid_count + 1;
+            end
+
+            if(s_axis_lkup_tvalid && s_axis_lkup_tready) begin
+                s_axis_lkup_count <= s_axis_lkup_count + 1;
+            end
+
+            if(m_axis_lkup_tvalid && m_axis_lkup_tready) begin
+                m_axis_lkup_count <= m_axis_lkup_count + 1;
+            end
+
+            if(s_axis_pktnum_update_tvalid && s_axis_pktnum_update_tready) begin
+                s_axis_pktnum_update_count <= s_axis_pktnum_update_count + 1;
+            end
+
+            if(s_axis_sample_extract_tvalid && s_axis_sample_extract_tready && s_axis_sample_extract_tlast) begin
+                s_axis_sample_extract_count <= s_axis_sample_extract_count + 1;
+            end
+
+            if(m_axis_sample_extract_tvalid && m_axis_sample_extract_tready && m_axis_sample_extract_tlast) begin
+                m_axis_sample_extract_count <= m_axis_sample_extract_count + 1;
+            end
+
+            if(m_axis_buf_tvalid && m_axis_buf_tready && m_axis_buf_tlast) begin
+                m_axis_buf_count <= m_axis_buf_count + 1;
+            end
+
+            if(m_axis_header_extract_tvalid && m_axis_header_extract_tready && m_axis_header_extract_tlast) begin
+                m_axis_header_extract_count <= m_axis_header_extract_count + 1;
+            end
+
+            if(m_axis_header_extract_r_tvalid && m_axis_header_extract_r_tready && m_axis_header_extract_r_tlast) begin
+                m_axis_header_extract_r_count <= m_axis_header_extract_r_count + 1;
+            end
+
+            if(axis_bypass_tvalid && axis_bypass_tready && axis_bypass_tlast) begin
+                m_axis_bypass_count <= m_axis_bypass_count + 1;
+            end
+
+            if(axis_offload_res_tvalid && axis_offload_res_tready && axis_offload_res_tlast) begin
+                m_axis_offload_res_count <= m_axis_offload_res_count + 1;
+            end
+
+            if(s_axis_encrypt_tvalid && s_axis_encrypt_tready && s_axis_encrypt_tlast) begin
+                s_axis_encrypt_count <= s_axis_encrypt_count + 1;
+            end
+
+            if(axis_encrypted_tvalid && axis_encrypted_tready && axis_encrypted_tlast) begin
+                axis_encrypted_count <= axis_encrypted_count + 1;
+            end
+
+            if(axis_encrypted_lookup_tvalid && axis_encrypted_lookup_tready && axis_encrypted_lookup_tlast) begin
+                axis_encrypted_lookup_count <= axis_encrypted_lookup_count + 1;
+            end
+
+            if(axis_encrypted_output_tvalid && axis_encrypted_output_tready && axis_encrypted_output_tlast) begin
+                axis_encrypted_output_count <= axis_encrypted_output_count + 1;
+            end
+
+            if(axis_encrypted_r_tvalid && axis_encrypted_r_tready && axis_encrypted_r_tlast) begin
+                axis_encrypted_r_count <= axis_encrypted_r_count + 1;
+            end
+
+            if(s_axis_pktnum_update_tready) begin
+                axis_pn_update_tready_count <= axis_pn_update_tready_count + 1;
+            end
+        end
+    end
 endmodule

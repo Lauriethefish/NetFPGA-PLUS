@@ -290,6 +290,8 @@ module nf_datapath #(
         .m_axis_phy_tlast     (m_axis_phy_tlast)
     );
 
+    wire [31:0] reg_read_values[21];
+
     /// RX datapath:
     rx_datapath #(
         .C_S_AXI_DATA_WIDTH    (C_S_AXI_DATA_WIDTH),
@@ -329,8 +331,28 @@ module nf_datapath #(
         .m_axis_dma_tuser (m_axis_dma_tuser),
         .m_axis_dma_tvalid(m_axis_dma_tvalid),
         .m_axis_dma_tready(m_axis_dma_tready),
-        .m_axis_dma_tlast (m_axis_dma_tlast)
+        .m_axis_dma_tlast (m_axis_dma_tlast),
+
+        .axis_offload_count(reg_read_values[3]),
+        .m_axis_dcid_count(reg_read_values[4]),
+        .s_axis_lkup_count(reg_read_values[5]),
+        .m_axis_lkup_count(reg_read_values[6]),
+        .s_axis_pktnum_update_count(reg_read_values[7]),
+        .s_axis_sample_extract_count(reg_read_values[8]),
+        .m_axis_sample_extract_count(reg_read_values[9]),
+        .m_axis_buf_count(reg_read_values[10]),
+        .m_axis_header_extract_count(reg_read_values[11]),
+        .m_axis_header_extract_r_count(reg_read_values[12]),
+        .m_axis_bypass_count(reg_read_values[13]),
+        .m_axis_offload_res_count(reg_read_values[14]),
+        .s_axis_encrypt_count(reg_read_values[15]),
+        .axis_encrypted_count(reg_read_values[16]),
+        .axis_encrypted_lookup_count(reg_read_values[17]),
+        .axis_encrypted_output_count(reg_read_values[18]),
+        .axis_encrypted_r_count(reg_read_values[19]),
+        .axis_pn_update_tready_count(reg_read_values[20])
     );
+
 
     /// Debugging registers
 
@@ -352,7 +374,6 @@ module nf_datapath #(
         end
     end
 
-    wire [31:0] reg_read_values[3];
     // Debug value to check the memory map is correct.
     assign reg_read_values[0] = 32'hffdafafa; // 0x0
     assign reg_read_values[1] = num_packets_tx_raw; // 0x4
@@ -360,7 +381,7 @@ module nf_datapath #(
 
     axil_register_bank 
     #(
-        .NUM_REGISTERS(3)
+        .NUM_REGISTERS(21)
     )
     axil_regs
     (

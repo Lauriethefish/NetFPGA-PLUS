@@ -76,6 +76,12 @@ set_property generate_synth_checkpoint false [get_files quic_encrypt_ip.xci]
 reset_target all [get_ips quic_encrypt_ip]
 generate_target all [get_ips quic_encrypt_ip]
 
+# QUIC segmentation
+create_ip -name quic_segment -vendor NetFPGA -library NetFPGA -module_name quic_segment_ip
+set_property generate_synth_checkpoint false [get_files quic_segment_ip.xci]
+reset_target all [get_ips quic_segment_ip]
+generate_target all [get_ips quic_segment_ip]
+
 # QUIC crypto parameter fetching
 create_ip -name quic_conntable -vendor NetFPGA -library NetFPGA -module_name quic_conntable_ip
 set_property generate_synth_checkpoint false [get_files quic_conntable_ip.xci]
@@ -372,6 +378,17 @@ set_property -dict [list \
 ] [get_ips axis_switch_0]
 set_property CONFIG.TDATA_NUM_BYTES ${datapath_width_byte} [get_ips axis_switch_0]
 
+create_ip -name axis_switch -vendor xilinx.com -library ip -version 1.1 -module_name axis_switch_wide
+set_property -dict [list \
+  CONFIG.HAS_TKEEP {1} \
+  CONFIG.HAS_TLAST {1} \
+  CONFIG.NUM_SI {1} \
+  CONFIG.ROUTING_MODE {0} \
+  CONFIG.TDEST_WIDTH {1} \
+  CONFIG.TUSER_WIDTH {447} \
+] [get_ips axis_switch_wide]
+set_property CONFIG.TDATA_NUM_BYTES ${datapath_width_byte} [get_ips axis_switch_wide]
+
 create_ip -name axis_switch -vendor xilinx.com -library ip -version 1.1 -module_name axis_switch_merge
 set_property -dict [list \
   CONFIG.ARB_ON_TLAST {1} \
@@ -380,6 +397,26 @@ set_property -dict [list \
   CONFIG.TUSER_WIDTH {128} \
 ] [get_ips axis_switch_merge]
 set_property CONFIG.TDATA_NUM_BYTES ${datapath_width_byte} [get_ips axis_switch_merge]
+
+create_ip -name axis_switch -vendor xilinx.com -library ip -version 1.1 -module_name axis_switch_merge_wide
+set_property -dict [list \
+  CONFIG.ARB_ON_TLAST {1} \
+  CONFIG.HAS_TKEEP {1} \
+  CONFIG.HAS_TLAST {1} \
+  CONFIG.TUSER_WIDTH {447} \
+] [get_ips axis_switch_merge_wide]
+set_property CONFIG.TDATA_NUM_BYTES ${datapath_width_byte} [get_ips axis_switch_merge_wide]
+
+create_ip -name axis_broadcaster -vendor xilinx.com -library ip -version 1.1 -module_name axis_broadcaster_rx_post_encry
+set_property -dict [list \
+  CONFIG.HAS_TKEEP {1} \
+  CONFIG.HAS_TLAST {1} \
+  CONFIG.M_TDATA_NUM_BYTES {64} \
+  CONFIG.M_TUSER_WIDTH {575} \
+  CONFIG.S_TDATA_NUM_BYTES {64} \
+  CONFIG.S_TUSER_WIDTH {575} \
+] [get_ips axis_broadcaster_rx_post_encry]
+
 
 puts [get_files]
 
@@ -419,7 +456,7 @@ update_compile_order -fileset sim_1
 
 unset env(PYTHONPATH)
 unset env(PYTHONHOME)
-set env(PYTHONPATH) ".:$::env(NFPLUS_FOLDER)/tools/scripts/:$::env(NFPLUS_FOLDER)/tools/scripts/NFTest:$::env(NFPLUS_FOLDER)/hw/projects/quic_param_fetch/test"
+set env(PYTHONPATH) ".:$::env(NFPLUS_FOLDER)/tools/scripts/:$::env(NFPLUS_FOLDER)/tools/scripts/NFTest:$::env(NFPLUS_FOLDER)/hw/projects/quic_param_fetch/test:$::env(NFPLUS_FOLDER)/hw/projects/quic_segment/test"
 set output [exec $::env(PYTHON_BNRY) $::env(NF_DESIGN_DIR)/test/${test_name}/run.py]
 puts $output
 
