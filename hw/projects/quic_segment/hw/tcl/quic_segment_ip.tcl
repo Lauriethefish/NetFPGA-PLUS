@@ -31,9 +31,25 @@
 
 # Package the standalone pass-through scaffold as NetFPGA:NetFPGA:quic_segment.
 set device $::env(DEVICE)
-set top quic_segment
+set top quic_segment_top
 set proj_dir ./project
-set top_module_file [file normalize ./hdl/quic_segment.sv]
+set top_module_file [file normalize ./hdl/quic_segment_top.v]
+
+set device          $::env(DEVICE)
+set ip_name 		{quic_segment}
+set lib_name 		{NetFPGA}
+set vendor_name 	{NetFPGA}
+set ip_display_name 	{quic_segment}
+set ip_description 	{QUIC segmentation (STREAM frame splitting)}
+set vendor_display_name {NetFPGA}
+set vendor_company_url 	{http://www.netfpga.org}
+set ip_version 		{1.0}
+
+#####################################
+# Design Parameters on NF_DATAPATH
+#####################################
+set datapath_width_bit    512
+set datapath_width_byte   [expr {${datapath_width_bit}/8}]
 
 create_project -name ${top} -force -dir ${proj_dir} -part ${device}
 set_property source_mgmt_mode DisplayOnly [current_project]
@@ -47,12 +63,6 @@ set_property CONFIG.REG_CONFIG 8 [get_ips axis_register_slice_wide]
 set_property CONFIG.TDATA_NUM_BYTES ${datapath_width_byte} [get_ips axis_register_slice_wide]
 set_property CONFIG.TUSER_WIDTH 653 [get_ips axis_register_slice_wide]
 
-read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/inter_structs.sv"
-read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/quic_conn_structs.sv"
-read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/take_start_buf.sv"
-read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/add_start_buf.sv"
-read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/header_reconstructor.sv"
-read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/header_extractor.sv"
 read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/varint_pack.sv"
 read_verilog -sv "$::env(NFPLUS_FOLDER)/hw/quic_common/varint_parse.sv"
 
@@ -70,7 +80,7 @@ update_compile_order -fileset sources_1
 
 ipx::package_project -root_dir [file normalize .] -set_current true
 set core [ipx::current_core]
-set_property name ${top} ${core}
+set_property name ${ip_name} ${core}
 set_property library NetFPGA ${core}
 set_property vendor NetFPGA ${core}
 set_property vendor_display_name NetFPGA ${core}

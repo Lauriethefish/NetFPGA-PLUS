@@ -12,6 +12,7 @@
 ../../quic_encrypt/hw/hdl/quic_encrypt_top.v
 ../../quic_conntable/hw/hdl/quic_conntable_top.v
 ../../quic_header_protect/hw/hdl/quic_hp_sample_extract_top.v
+../../quic_segment/hw/hdl/quic_segment.sv
 ../hw/hdl/early_dcid_extract.sv
 ../hw/hdl/trailer_removal.sv
 ../hw/hdl/packet_buffer.sv

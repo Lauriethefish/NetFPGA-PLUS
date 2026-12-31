@@ -72,6 +72,9 @@ key = 0x01010101
 iv = 0x02020202
 hp_key = 0x03030303
 
+PKTNUM_REGISTERS_OFFSET=0x200008
+PKTNUM_REGISTERS_AMT=18
+
 override_key(key, iv, hp_key)
 generate_testcases(pkts_send, pkts_expected, checksum=False,
                    use_sequential_packet_nums=True,
@@ -101,4 +104,11 @@ for (pkt, expected) in zip(pkts_send, pkts_expected):
    nftest_expect_dma('nf0', expected)
 
 nftest_barrier()
-nftest_finish([])
+mres = []
+for i in range(PKTNUM_REGISTERS_AMT):
+   addr = PKTNUM_REGISTERS_OFFSET + i * 4
+   rres = nftest_regread_expect(addr, len(pkts_send))
+   mres.append(rres)
+
+
+nftest_finish(mres)

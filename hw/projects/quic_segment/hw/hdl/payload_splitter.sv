@@ -58,6 +58,7 @@ module payload_splitter #(
 
     wire [61:0] initial_offset = s_axis_stream_header.has_offset ? s_axis_stream_header.offset : 0;
     wire [4:0] initial_offset_length = compute_streamoffset_len(initial_offset);
+    wire [31:0] segment_packet_no = quic_header_reg.quic_trunc_packet_number + segment_no;
 
 
     // Do not store the length of each segment: the generated segments will
@@ -68,7 +69,6 @@ module payload_splitter #(
     wire [7:0] segment_stream_header_length_no_offset = s_axis_stream_header.stream_id_size
         + 1;
 
-    wire [31:0] segment_packet_no = s_axis_tuser.quic_trunc_packet_number + segment_no;
     wire [2:0] segment_packet_number_len = 3'(s_axis_tuser.quic_trunc_packet_number_length) + 1;
 
     wire [7:0] quic_headers_len_no_offset = 
@@ -102,12 +102,13 @@ module payload_splitter #(
 
     wire quic_early_header_parse segment_quic_header = '{
         udpip: quic_header_reg.udpip,
-        payload_length: segment_payload_bytes + segment_stream_header_length_no_offset + stream_offset_length,
+        payload_length: segment_payload_bytes + stream_header_reg.stream_id_size
+            + 1 + stream_offset_length,
         order_id: quic_header_reg.order_id,
         quic_dcid: quic_header_reg.quic_dcid,
         quic_dcid_length: quic_header_reg.quic_dcid_length,
         quic_trunc_packet_number: segment_packet_no,
-        quic_trunc_packet_number_length: 2'(segment_packet_number_len-1)
+        quic_trunc_packet_number_length: quic_header_reg.quic_trunc_packet_number_length
     };
     assign m_axis_tuser = segment_quic_header;
     assign m_axis_stream_header = segment_stream_header;

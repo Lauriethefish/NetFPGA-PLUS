@@ -20,11 +20,14 @@ def segment_payload_to_mtu(
         preQuicHeaders,
         dstConnID,
         initialPacketNumber,
+        packetNumberModulus,
+        packetNumberLength,
         streamID,
         offset,
         payload,
         type,
-        to_expect
+        to_expect,
+        remove_checksum=True
 ):
     hasOffset = type & 0x4
     isLastInStream = type & 0x1
@@ -34,9 +37,14 @@ def segment_payload_to_mtu(
     
     payload_bytes_sent = 0
     current_packet_no = initialPacketNumber
+
+    pktsnums_sent = []
     while payload_bytes_sent < len(payload):
+        # NB all produced packet numbers should be the same length.
+
         headers = preQuicHeaders.copy()
-        headers = headers/QUIC_1RTT(DstConnID=dstConnID, PacketNumber=current_packet_no)
+        headers = headers/QUIC_1RTT(DstConnID=dstConnID, PacketNumber=current_packet_no,
+                                    PacketNumberLen=packetNumberLength)
         current_offset = offset + payload_bytes_sent
 
         # Make temporary header to compute length of headers and therefore
@@ -44,7 +52,7 @@ def segment_payload_to_mtu(
         segmentType = 0x8 | (0x4 if current_offset != 0 else 0)
         tmp = QUIC_STREAM(StreamID=streamID, Offset=current_offset, Type=segmentType)
         total_headers_len = len(bytes(tmp)) + len(bytes(headers))
-        max_payload = mtu - total_headers_len
+        max_payload = mtu - 16 - total_headers_len
         limited_payload = min(len(payload) - payload_bytes_sent, max_payload)
 
         is_last_segment = limited_payload + payload_bytes_sent == len(payload)
@@ -58,19 +66,39 @@ def segment_payload_to_mtu(
         #print(f"Segment, packet no.: {current_packet_no:16x}, offset: {current_offset:16x}, type: {segmentType}, payload bytes sent: {payload_bytes_sent}")
         headers = headers/QUIC_STREAM(StreamID=streamID, Offset=current_offset, Type=segmentType)
         pkt = headers/Raw(payload[payload_bytes_sent:(payload_bytes_sent+limited_payload)])
-        pkt[UDP].chksum = 0
-        pkt[IP].chksum = 0
+        if remove_checksum:
+            pkt[UDP].chksum = 0
+            pkt[IP].chksum = 0
         pkt.time = ((1*(1e-8)) + (1e-6))
         to_expect.append(pkt)
 
         payload_bytes_sent += limited_payload
-        current_packet_no += 1
+        pktsnums_sent.append(current_packet_no)
+        current_packet_no = (current_packet_no + 1) % packetNumberModulus
 
-def generate_packet_to_segment(packet_number, streamid, offset, length, type, pkts_sent, pkts_expected):
+    return pktsnums_sent
+
+def generate_packet_to_segment(packet_number, streamid, offset, length, type, pkts_sent, pkts_expected, remove_checksum=True):
+    packet_number_modulus = 0
+    pkt_number_len = 0
+
+    if packet_number <= 0xFF:
+        packet_number_modulus = 0x100
+        pkt_number_len = 0
+    elif packet_number <= 0xFFFF:
+        packet_number_modulus = 0x10000
+        pkt_number_len = 1
+    elif packet_number <= 0xFFFFFF:
+        packet_number_modulus = 0x1000000
+        pkt_number_len = 2
+    else:
+        packet_number_modulus = 0x100000000
+        pkt_number_len = 3
+
     udp_headers = Ether(src=SA, dst=DA)/IP(src=SRC_IP, dst=DST_IP, ttl=TTL, id=1)/UDP(sport=8080, dport=4040)
     pkt = udp_headers.copy()
     dstConnID = "ABCDEFGH"
-    pkt = pkt/QUIC_1RTT(DstConnID=dstConnID, PacketNumber=packet_number)
+    pkt = pkt/QUIC_1RTT(DstConnID=dstConnID, PacketNumber=packet_number, PacketNumberLen=pkt_number_len)
     pkt = pkt/QUIC_STREAM(StreamID=streamid, Offset=offset, Length=length, Type=type)
 
     payload = [packet_number % 256] * length
@@ -82,4 +110,5 @@ def generate_packet_to_segment(packet_number, streamid, offset, length, type, pk
 
     pkts_sent.append(pkt)
 
-    segment_payload_to_mtu(udp_headers, dstConnID, packet_number, streamid, offset, payload, type, pkts_expected)
+    pktnums_sent = segment_payload_to_mtu(udp_headers, dstConnID, packet_number, packet_number_modulus, pkt_number_len, streamid, offset, payload, type, pkts_expected, remove_checksum)
+    return pktnums_sent

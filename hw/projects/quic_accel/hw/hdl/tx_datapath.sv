@@ -95,6 +95,7 @@ module tx_datapath
     wire                                   axis_noheader_tvalid;
     wire                                   axis_noheader_tready;
     wire                                   axis_noheader_tlast;
+    wire                                   axis_noheader_tuser_enable_segment;
 
     // Previous stage but sent via an AXI register slice to break timing paths.
     wire [C_AXIS_DATA_WIDTH - 1:0]         axis_noheader_r_tdata;
@@ -103,6 +104,36 @@ module tx_datapath
     wire                                   axis_noheader_r_tvalid;
     wire                                   axis_noheader_r_tready;
     wire                                   axis_noheader_r_tlast;
+    wire                                   axis_noheader_r_tuser_enable_segment;
+
+
+    wire [C_AXIS_DATA_WIDTH - 1:0]         axis_segment_tdata;
+    wire [((C_AXIS_DATA_WIDTH / 8)) - 1:0] axis_segment_tkeep;
+    wire quic_early_header_parse           axis_segment_tuser;
+    wire                                   axis_segment_tvalid;
+    wire                                   axis_segment_tready;
+    wire                                   axis_segment_tlast;
+
+    wire [C_AXIS_DATA_WIDTH - 1:0]         axis_segment_out_tdata;
+    wire [((C_AXIS_DATA_WIDTH / 8)) - 1:0] axis_segment_out_tkeep;
+    wire quic_early_header_parse           axis_segment_out_tuser;
+    wire                                   axis_segment_out_tvalid;
+    wire                                   axis_segment_out_tready;
+    wire                                   axis_segment_out_tlast;
+
+    wire [C_AXIS_DATA_WIDTH - 1:0]         axis_nosegment_tdata;
+    wire [((C_AXIS_DATA_WIDTH / 8)) - 1:0] axis_nosegment_tkeep;
+    wire quic_early_header_parse           axis_nosegment_tuser;
+    wire                                   axis_nosegment_tvalid;
+    wire                                   axis_nosegment_tready;
+    wire                                   axis_nosegment_tlast;
+
+    wire [C_AXIS_DATA_WIDTH - 1:0]         axis_segmented_merged_tdata;
+    wire [((C_AXIS_DATA_WIDTH / 8)) - 1:0] axis_segmented_merged_tkeep;
+    wire quic_early_header_parse           axis_segmented_merged_tuser;
+    wire                                   axis_segmented_merged_tvalid;
+    wire                                   axis_segmented_merged_tready;
+    wire                                   axis_segmented_merged_tlast;
 
     // Packets once connection parameters have been looked up
     wire [C_AXIS_DATA_WIDTH - 1:0]         axis_paramfetch_tdata;
@@ -230,15 +261,19 @@ module tx_datapath
     wire [63:0] offload_trailers = {<<8{offload_trailers_rev}};
     wire [7:0] dcid_length = offload_trailers[15:8];    
 
+    wire enable_segment = offload_trailers[1];
+
     header_extractor #(
         .C_AXIS_DATA_WIDTH (C_AXIS_DATA_WIDTH),
-        .C_AXIS_TUSER_WIDTH(C_AXIS_TUSER_WIDTH)
+        .C_AXIS_TUSER_WIDTH(1)
      ) header_extractor (
         .axis_aclk    (axis_aclk),
         .axis_resetn  (axis_resetn),
         .s_axis_tdata (axis_offload_tdata),
         .s_axis_tkeep (axis_offload_tkeep),
-        .s_axis_tuser ({(128-8-16)'('0), dcid_length, axis_offload_tuser[15:0]}),
+        .s_axis_tuser_packet_size(axis_offload_tuser[15:0]),
+        .s_axis_tuser_dcid_length(dcid_length),
+        .s_axis_tuser_generic(enable_segment),
         .s_axis_tvalid(axis_offload_tvalid),
         .s_axis_tready(axis_offload_tready),
         .s_axis_tlast (axis_offload_tlast),
@@ -247,20 +282,23 @@ module tx_datapath
         .m_axis_tdata (axis_noheader_tdata),
         .m_axis_tkeep (axis_noheader_tkeep),
         .m_axis_tuser (axis_noheader_tuser),
+        .m_axis_tuser_generic(axis_noheader_tuser_enable_segment),
         .m_axis_tvalid(axis_noheader_tvalid),
         .m_axis_tready(axis_noheader_tready),
         .m_axis_tlast (axis_noheader_tlast)
     );
 
     wire [511:0] axis_noheader_r_tuser_tmp;
-    assign axis_noheader_r_tuser = quic_early_header_parse'(axis_noheader_r_tuser_tmp);
+    assign axis_noheader_r_tuser = quic_early_header_parse'(axis_noheader_r_tuser_tmp[$bits(quic_early_header_parse)-1:0]);
+    assign axis_noheader_r_tuser_enable_segment = axis_noheader_r_tuser_tmp[$bits(quic_early_header_parse)];
+
     axis_register_slice_wide post_header_extract_reg_slice (
         .aclk         (axis_aclk),
         .aresetn      (axis_resetn),
         .s_axis_tvalid(axis_noheader_tvalid),
         .s_axis_tdata (axis_noheader_tdata),
         .s_axis_tkeep (axis_noheader_tkeep),
-        .s_axis_tuser (512'(axis_noheader_tuser)),
+        .s_axis_tuser (512'({axis_noheader_tuser_enable_segment, axis_noheader_tuser})),
         .s_axis_tlast (axis_noheader_tlast),
         .s_axis_tready(axis_noheader_tready),
         .m_axis_tvalid(axis_noheader_r_tvalid),
@@ -270,6 +308,76 @@ module tx_datapath
         .m_axis_tlast (axis_noheader_r_tlast),
         .m_axis_tready(axis_noheader_r_tready)
     );
+
+    axis_switch_wide segment_packet_switch
+    (
+        .aclk(axis_aclk),
+        .aresetn(axis_resetn),
+        .s_axis_tdata (axis_noheader_r_tdata),
+        .s_axis_tvalid(axis_noheader_r_tvalid),
+        .s_axis_tuser (axis_noheader_r_tuser),
+        .s_axis_tlast (axis_noheader_r_tlast),
+        .s_axis_tkeep (axis_noheader_r_tkeep),
+        .s_axis_tready(axis_noheader_r_tready),
+        .s_axis_tdest (axis_noheader_r_tuser_enable_segment),
+
+        .m_axis_tdata({ axis_segment_tdata,  axis_nosegment_tdata}),
+        .m_axis_tvalid({axis_segment_tvalid, axis_nosegment_tvalid}),
+        .m_axis_tuser({ axis_segment_tuser,  axis_nosegment_tuser}),
+        .m_axis_tlast({ axis_segment_tlast,  axis_nosegment_tlast}),
+        .m_axis_tkeep({ axis_segment_tkeep,  axis_nosegment_tkeep}),
+        .m_axis_tready({axis_segment_tready, axis_nosegment_tready})
+    );
+
+    /*
+    assign axis_segment_tready = '1;
+    assign axis_segment_out_tvalid = 0;
+    assign axis_segment_out_tdata = 0;
+    assign axis_segment_out_tkeep = 0;
+    assign axis_segment_out_tuser = 0;
+    assign axis_segment_out_tlast = 0;
+    */
+
+    quic_segment_top #(
+        .C_AXIS_DATA_WIDTH (C_AXIS_DATA_WIDTH)
+    ) quic_segment (
+        .axis_aclk    (axis_aclk),
+        .axis_resetn  (axis_resetn),
+        .s_axis_tdata (axis_segment_tdata),
+        .s_axis_tkeep (axis_segment_tkeep),
+        .s_axis_tuser (axis_segment_tuser),
+        .s_axis_tvalid(axis_segment_tvalid),
+        .s_axis_tready(axis_segment_tready),
+        .s_axis_tlast (axis_segment_tlast),
+        .m_axis_tdata (axis_segment_out_tdata),
+        .m_axis_tkeep (axis_segment_out_tkeep),
+        .m_axis_tuser (axis_segment_out_tuser),
+        .m_axis_tvalid(axis_segment_out_tvalid),
+        .m_axis_tready(axis_segment_out_tready),
+        .m_axis_tlast (axis_segment_out_tlast)
+    );
+
+    axis_switch_merge_wide post_segment_packet_switch
+    (
+        .aclk(axis_aclk),
+        .aresetn(axis_resetn),
+
+        .s_axis_tdata({ axis_segment_out_tdata,  axis_nosegment_tdata}),
+        .s_axis_tvalid({axis_segment_out_tvalid, axis_nosegment_tvalid}),
+        .s_axis_tuser({ axis_segment_out_tuser,  axis_nosegment_tuser}),
+        .s_axis_tlast({ axis_segment_out_tlast,  axis_nosegment_tlast}),
+        .s_axis_tkeep({ axis_segment_out_tkeep,  axis_nosegment_tkeep}),
+        .s_axis_tready({axis_segment_out_tready, axis_nosegment_tready}),
+        .s_req_suppress('0),
+
+        .m_axis_tdata (axis_segmented_merged_tdata),
+        .m_axis_tvalid(axis_segmented_merged_tvalid),
+        .m_axis_tuser (axis_segmented_merged_tuser),
+        .m_axis_tlast (axis_segmented_merged_tlast),
+        .m_axis_tkeep (axis_segmented_merged_tkeep),
+        .m_axis_tready(axis_segmented_merged_tready)
+    );
+    
 
     // Small datapath split here:
     // - Store packet data in a buffer.
@@ -281,22 +389,22 @@ module tx_datapath
     wire axis_encrypt_tready;
     wire full_packet_no_valid;
 
-    assign axis_noheader_r_tready = (s_axis_lkup_tready || (!is_first_transfer))
+    assign axis_segmented_merged_tready = (s_axis_lkup_tready || (!is_first_transfer))
         && s_axis_pkt_buf_tready;
 
     always_ff @(posedge axis_aclk) begin
         if(~axis_resetn) begin
             is_first_transfer <= 1;
         end else begin
-            if(axis_noheader_r_tvalid && axis_noheader_r_tready) begin
-                is_first_transfer <= axis_noheader_r_tlast;
+            if(axis_segmented_merged_tready && axis_segmented_merged_tvalid) begin
+                is_first_transfer <= axis_segmented_merged_tlast;
             end
         end
     end
 
     wire quic_conn_key s_axis_lkup_tdata = quic_conn_key'{
-        quic_dcid: axis_noheader_r_tuser.quic_dcid,
-        quic_dcid_length_bytes: axis_noheader_r_tuser.quic_dcid_length
+        quic_dcid: axis_segmented_merged_tuser.quic_dcid,
+        quic_dcid_length_bytes: axis_segmented_merged_tuser.quic_dcid_length
     };
 
     wire quic_conn_lookup_result m_axis_lkup_tdata;
@@ -311,7 +419,7 @@ module tx_datapath
         .aclk                       (axis_aclk),
         .aresetn                    (axis_resetn),
         .s_axis_lkup_tdata          (s_axis_lkup_tdata),
-        .s_axis_lkup_tvalid         (axis_noheader_r_tvalid && is_first_transfer && s_axis_pkt_buf_tready),
+        .s_axis_lkup_tvalid         (axis_segmented_merged_tvalid && is_first_transfer && s_axis_pkt_buf_tready),
         .s_axis_lkup_tready         (s_axis_lkup_tready),
         .m_axis_lkup_tdata          (m_axis_lkup_tdata),
         .m_axis_lkup_tvalid         (m_axis_lkup_tvalid),
@@ -360,12 +468,12 @@ module tx_datapath
      ) packet_buffer (
         .axis_aclk    (axis_aclk),
         .axis_aresetn (axis_resetn),
-        .s_axis_tdata (axis_noheader_r_tdata),
-        .s_axis_tkeep (axis_noheader_r_tkeep),
-        .s_axis_tuser (axis_noheader_r_tuser),
-        .s_axis_tvalid(axis_noheader_r_tvalid &&
+        .s_axis_tdata (axis_segmented_merged_tdata),
+        .s_axis_tkeep (axis_segmented_merged_tkeep),
+        .s_axis_tuser (axis_segmented_merged_tuser),
+        .s_axis_tvalid(axis_segmented_merged_tvalid &&
             (!is_first_transfer || s_axis_lkup_tready)),
-        .s_axis_tlast (axis_noheader_r_tlast),
+        .s_axis_tlast (axis_segmented_merged_tlast),
         .s_axis_tready(s_axis_pkt_buf_tready),
         .m_axis_tdata (axis_paramfetch_tdata),
         .m_axis_tkeep (axis_paramfetch_tkeep),
@@ -393,10 +501,10 @@ module tx_datapath
        .sleep            (1'b0),
        .rst              (!axis_resetn),
        .wr_clk           (axis_aclk),
-       .wr_en            (axis_noheader_r_tvalid && axis_noheader_r_tready && is_first_transfer),
+       .wr_en            (axis_segmented_merged_tvalid && axis_segmented_merged_tready && is_first_transfer),
        .din              ({
-            axis_noheader_r_tuser.quic_trunc_packet_number,
-            axis_noheader_r_tuser.quic_trunc_packet_number_length
+            axis_segmented_merged_tuser.quic_trunc_packet_number,
+            axis_segmented_merged_tuser.quic_trunc_packet_number_length
         }),
        .rd_en            (m_axis_lkup_tvalid && m_axis_lkup_tready),
        .dout             ({fifo_trunc_packet_num, fifo_trunc_packet_num_length}),

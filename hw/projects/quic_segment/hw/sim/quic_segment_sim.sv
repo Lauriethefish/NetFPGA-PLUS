@@ -41,7 +41,7 @@ module quic_segment_sim #(
 
     header_extractor #(
         .C_AXIS_DATA_WIDTH (C_AXIS_DATA_WIDTH),
-        .C_AXIS_TUSER_WIDTH(C_AXIS_TUSER_WIDTH)
+        .C_AXIS_TUSER_WIDTH(0)
     ) header_extractor (
         .axis_aclk    (axis_aclk),
         .axis_resetn  (axis_resetn),
@@ -49,13 +49,16 @@ module quic_segment_sim #(
         .s_axis_tkeep (s_axis_tkeep),
         .s_axis_hp_mask('0),
         // Fix 8-byte DCID length
-        .s_axis_tuser ({(C_AXIS_TUSER_WIDTH-8-16)'('0), 8'd8, s_axis_tuser[15:0]}),
+        .s_axis_tuser_packet_size(s_axis_tuser[15:0]),
+        .s_axis_tuser_dcid_length(8'd8),
+        .s_axis_tuser_generic('0),
         .s_axis_tvalid(s_axis_tvalid),
         .s_axis_tready(s_axis_tready),
         .s_axis_tlast (s_axis_tlast),
         .m_axis_tdata (no_header_axis_tdata),
         .m_axis_tkeep (no_header_axis_tkeep),
         .m_axis_tuser (no_header_axis_tuser),
+        .m_axis_tuser_generic(),
         .m_axis_tvalid(no_header_axis_tvalid),
         .m_axis_tready(no_header_axis_tready),
         .m_axis_tlast (no_header_axis_tlast)

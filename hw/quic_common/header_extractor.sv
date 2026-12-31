@@ -14,10 +14,9 @@ module header_extractor #(
 
     input [C_AXIS_DATA_WIDTH-1:0] s_axis_tdata,
     input [C_AXIS_DATA_WIDTH/8-1:0] s_axis_tkeep,
-    // Includes:
-    // [15:0]: packet size
-    // [23:16]: destination connection ID length
-    input [C_AXIS_TUSER_WIDTH-1:0] s_axis_tuser,
+    input [15:0] s_axis_tuser_packet_size,
+    input [7:0]  s_axis_tuser_dcid_length,
+    input [C_AXIS_TUSER_WIDTH-1:0] s_axis_tuser_generic,
     // 5-byte header protection mask.
     input [5*8-1:0]                s_axis_hp_mask,
     input s_axis_tvalid,
@@ -27,6 +26,7 @@ module header_extractor #(
     output [C_AXIS_DATA_WIDTH-1:0] m_axis_tdata,
     output [C_AXIS_DATA_WIDTH/8-1:0] m_axis_tkeep,
     output quic_early_header_parse m_axis_tuser,
+    output reg [C_AXIS_TUSER_WIDTH-1:0] m_axis_tuser_generic,
     output m_axis_tvalid,
     input m_axis_tready,
     output m_axis_tlast
@@ -61,7 +61,7 @@ module header_extractor #(
     wire [2:0] quic_packet_number_length_bytes = 3'((quic_pn_len_masked & 2'b11) + 1);
 
     reg [7:0] dcid_length_buf;
-    wire [7:0] quic_dcid_length_bytes = is_new_packet ? s_axis_tuser[23:16] : dcid_length_buf;
+    wire [7:0] quic_dcid_length_bytes = is_new_packet ? s_axis_tuser_dcid_length : dcid_length_buf;
 
     wire [MAX_QUIC_HEADER_BYTES*8-1:0] quic_headers_post_dcid = 
         quic_headers << (1 + quic_dcid_length_bytes)*8;
@@ -106,7 +106,7 @@ module header_extractor #(
     // For sanity, make sure the header form is correct
     // NB some of these bits can't traverse the pipeline right now, shouldn't
     // be too hard to add them to the summary header.
-    wire [15:0] tuser_len = s_axis_tuser[15:0];
+    wire [15:0] tuser_len = s_axis_tuser_packet_size;
     wire ipv4_header_length_valid = ipv4_header.total_length == (tuser_len - $bits(ether_header)/8);
     wire udp_header_length_valid = udp_header.length == (tuser_len - $bits(ipv4_header)/8 - $bits(ether_header)/8);
     wire quic_packet_type_valid = quic_packet_type[7:2] == 8'b010000;
@@ -127,7 +127,7 @@ module header_extractor #(
         .s_axis_tlast         (s_axis_tlast),
         .s_axis_tready        (s_axis_tready),
         .s_axis_tkeep         (s_axis_tkeep),
-        .s_axis_tuser_len     (s_axis_tuser[15:0]),
+        .s_axis_tuser_len     (s_axis_tuser_packet_size),
         .s_axis_tdata         (s_axis_tdata),
         .s_axis_headers_size  (full_headers_len),
         .s_axis_headers_valid (headers_valid),
@@ -145,10 +145,12 @@ module header_extractor #(
             is_new_packet <= 1;
             dcid_length_buf <= 0;
             hp_mask_r <= 0;
+            m_axis_tuser_generic <= '0;
         end else begin
             if(is_new_packet && s_axis_tvalid && s_axis_tready) begin
                 dcid_length_buf <= quic_dcid_length_bytes;
                 hp_mask_r <= s_axis_hp_mask;
+                m_axis_tuser_generic <= s_axis_tuser_generic;
                 is_new_packet <= 0;
             end
 
