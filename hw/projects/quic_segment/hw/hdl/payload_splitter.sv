@@ -39,6 +39,9 @@ module payload_splitter #(
     stream_frame_header_info stream_header_reg;
     quic_early_header_parse quic_header_reg;
     reg [15:0] payload_bytes_left_to_send;
+    
+    wire [15:0] first_payload_bytes_left_to_send = 16'(s_axis_stream_header.has_len
+                        ? s_axis_stream_header.length : (s_axis_tuser.payload_length - s_axis_stream_header.stream_id_and_offset_size - 1));
     reg [15:0] payload_bytes_sent;
     reg [31:0] segment_no;
 
@@ -82,8 +85,10 @@ module payload_splitter #(
     reg [15:0] max_segment_payload_bytes;
     reg [15:0] max_segment_payload_bytes_no_offset;
 
-    wire [15:0] segment_payload_bytes = payload_bytes_left_to_send <= max_segment_payload_bytes ? payload_bytes_left_to_send : max_segment_payload_bytes;
+    reg [15:0] segment_payload_bytes;
     wire is_last_segment = payload_bytes_left_to_send <= max_segment_payload_bytes;
+    wire [15:0] next_max_segment_payload_bytes = max_segment_payload_bytes_no_offset - compute_streamoffset_len(stream_offset + segment_payload_bytes);
+    wire [15:0] next_payload_bytes_left_to_send = payload_bytes_left_to_send - segment_payload_bytes;
 
 
     wire stream_frame_header_info segment_stream_header = '{
@@ -116,7 +121,10 @@ module payload_splitter #(
     reg [BUFFER_SIZE-1:0] payload_buf;
     reg [7:0] payload_buf_size;
     reg [15:0] bytes_sent_in_segment;
-    wire [15:0] bytes_sendable = segment_payload_bytes - bytes_sent_in_segment;
+    reg [15:0] bytes_sendable;
+
+    wire [15:0] first_segment_payload_bytes = first_payload_bytes_left_to_send <= first_segment_max_segment_payload_bytes ? first_payload_bytes_left_to_send : first_segment_max_segment_payload_bytes;
+    wire [15:0] next_segment_payload_bytes = next_payload_bytes_left_to_send <= next_max_segment_payload_bytes ? next_payload_bytes_left_to_send : next_max_segment_payload_bytes;
 
     assign m_axis_tdata = payload_buf[C_AXIS_DATA_WIDTH-1:0];
 
@@ -170,6 +178,8 @@ module payload_splitter #(
             quic_header_reg <= '0;
             max_segment_payload_bytes <= '0;
             max_segment_payload_bytes_no_offset <= '0;
+            segment_payload_bytes <= '0;
+            bytes_sendable <= 0;
         end else begin
             if(s_axis_tvalid && s_axis_tready) begin
                 is_new_input_packet <= s_axis_tlast;
@@ -177,15 +187,17 @@ module payload_splitter #(
                 if(ready_for_input_packet) begin
                     quic_header_reg <= s_axis_tuser;
                     stream_header_reg <= s_axis_stream_header;
-                    payload_bytes_left_to_send <= 16'(s_axis_stream_header.has_len
-                        ? s_axis_stream_header.length : (s_axis_tuser.payload_length - s_axis_stream_header.stream_id_and_offset_size - 1));
+                    payload_bytes_left_to_send <= first_payload_bytes_left_to_send;
                     payload_bytes_sent <= '0;
                     segment_no <= '0;
                     max_segment_payload_bytes <= first_segment_max_segment_payload_bytes;
                     max_segment_payload_bytes_no_offset <= initial_max_segment_payload_bytes_no_offset;
+                    segment_payload_bytes <= first_segment_payload_bytes;
+                    bytes_sendable <= first_segment_payload_bytes;
                     stream_offset <= initial_offset;
                     stream_offset_length = initial_offset_length;
 
+                    
                     ready_for_input_packet <= '0;
                 end
             end
@@ -208,10 +220,13 @@ module payload_splitter #(
                 payload_buf_size <= payload_buf_size - m_axis_tvalid_bytes;
                 stream_offset <= stream_offset + segment_payload_bytes;
                 stream_offset_length <= compute_streamoffset_len(stream_offset + segment_payload_bytes);
-                max_segment_payload_bytes <= max_segment_payload_bytes_no_offset - compute_streamoffset_len(stream_offset + segment_payload_bytes);
+                max_segment_payload_bytes <= next_max_segment_payload_bytes;
+                bytes_sendable <= next_segment_payload_bytes;
+                segment_payload_bytes <= next_segment_payload_bytes;
+                
                 bytes_sent_in_segment <= '0;
                 segment_no <= segment_no + 1;
-                payload_bytes_left_to_send <= payload_bytes_left_to_send - segment_payload_bytes;
+                payload_bytes_left_to_send <= next_payload_bytes_left_to_send;
                 payload_bytes_sent <= payload_bytes_sent + segment_payload_bytes;
             end else begin
                 payload_buf <= (payload_buf >> (take_from_output_buf ? C_AXIS_DATA_WIDTH : 0))
@@ -219,7 +234,10 @@ module payload_splitter #(
 
                 payload_buf_size <= payload_buf_size_after_take + insert_into_output_buf*s_axis_tkeep_bytes;
                 bytes_sent_in_segment <= bytes_sent_in_segment + take_from_output_buf*(C_AXIS_DATA_WIDTH/8);
-                
+
+                if(!(s_axis_tvalid && s_axis_tready && ready_for_input_packet) && m_axis_tvalid && m_axis_tready) begin
+                    bytes_sendable <= bytes_sendable - m_axis_tvalid_bytes;                    
+                end
             end
         end
     end
