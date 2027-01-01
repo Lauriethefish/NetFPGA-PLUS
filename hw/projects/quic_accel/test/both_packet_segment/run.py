@@ -68,32 +68,6 @@ hp_key = 0x03030303
 override_key(key, iv, hp_key)
 
 # Generate some basic segmentation testcases
-
-# Protect the resulting packets.
-
-nftest_start()
-
-set_paramfetch_memoffset(0x201000)
-generate_params_write(
-   src_ip=SRC_IP,
-   src_port=SRC_PORT,
-   dst_ip=DST_IP,
-   dst_port=DST_PORT,
-   dcid=bytes("ABCDEFGH", "utf-8"),
-   quic_key=key,
-   quic_iv=iv,
-   quic_hp_key=hp_key
-)
-
-nftest_barrier()
-
-
-pkts_expected = []
-pkts_sent = []
-jumbo_mtu = 65535
-
-pkt_num = 0
-
 random.seed(0)
 current_length = 0
 pktnums_sent = []
@@ -117,16 +91,51 @@ for i in range(0, 50):
     current_length += 100
     pkt_num += len(new_pktnums_sent)
 
+# Protect the resulting packets.
 pkts_exp_prot = []
 for pkt_exp, i in zip(pkts_expected, pktnums_sent):
     pl_protect = protect_quic_1rtt_payload(pkt_exp, i)
     hp = protect_quic_1rtt_headers(pl_protect)
-    nftest_expect_phy('nf0', hp)
+    pkts_exp_prot.append(pkt_exp)
 
-for pkt in pkts_sent:
+nftest_start()
+
+set_paramfetch_memoffset(0x201000)
+
+generate_delete_conn(
+   src_ip=SRC_IP,
+   src_port=SRC_PORT,
+   dst_ip=DST_IP,
+   dst_port=DST_PORT,
+   dcid=bytes("ABCDEFGH", "utf-8")
+)
+
+
+generate_params_write(
+   src_ip=SRC_IP,
+   src_port=SRC_PORT,
+   dst_ip=DST_IP,
+   dst_port=DST_PORT,
+   dcid=bytes("ABCDEFGH", "utf-8"),
+   quic_key=key,
+   quic_iv=iv,
+   quic_hp_key=hp_key
+)
+
+nftest_barrier()
+
+
+pkts_expected = []
+pkts_sent = []
+jumbo_mtu = 65535
+
+pkt_num = 0
+
+for (pkt, hp) in zip(pkts_sent, pkts_exp_prot):
    pkt_with_trailer = pkt / build_trailer(for_encryption_offload=True, for_segmentation=True, dcid_length=8)
    
    nftest_send_dma('nf0', pkt_with_trailer)
+   nftest_expect_phy('nf0', hp)
 
 
 
