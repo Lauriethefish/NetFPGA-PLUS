@@ -85,6 +85,16 @@ generate_testcases(pkts_send, pkts_expected, checksum=False,
 nftest_start()
 
 set_paramfetch_memoffset(0x202000)
+
+# Delete the connection first, so writing in the connection is sure to be a success.
+generate_delete_conn(
+   src_ip=SRC_IP,
+   src_port=SRC_PORT,
+   dst_ip=DST_IP,
+   dst_port=DST_PORT,
+   dcid=bytes("ABCDEFGH", "utf-8")
+)
+
 generate_params_write(
    src_ip=SRC_IP,
    src_port=SRC_PORT,
