@@ -61,7 +61,7 @@ module take_start_buf
     localparam HEADER_BITS_SUPPLIED_BY_ONE_TRANSFER =
         C_AXIS_DATA_WIDTH <= MAX_HEADER_BYTES*8 ? C_AXIS_DATA_WIDTH : MAX_HEADER_BYTES*8;
 
-    assign buffered_headers[HEADER_BITS_SUPPLIED_BY_ONE_TRANSFER-1:0] = (buffered_headers_size == 0) ? s_axis_tdata
+    assign buffered_headers[HEADER_BITS_SUPPLIED_BY_ONE_TRANSFER-1:0] = output_buf_flushed ? s_axis_tdata
         : buffered_headers_reg[HEADER_BITS_SUPPLIED_BY_ONE_TRANSFER-1:0];
 
     // If maximum headers are above one transfer worth of data, then assign the
