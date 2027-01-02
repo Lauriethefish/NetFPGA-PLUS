@@ -39,6 +39,7 @@ module payload_splitter #(
     stream_frame_header_info stream_header_reg;
     quic_early_header_parse quic_header_reg;
     reg [15:0] payload_bytes_left_to_send;
+    reg sent_all_payload_bytes; // true if the above is 0.
     
     wire [15:0] first_payload_bytes_left_to_send = 16'(s_axis_stream_header.has_len
                         ? s_axis_stream_header.length : (s_axis_tuser.payload_length - s_axis_stream_header.stream_id_and_offset_size - 1));
@@ -180,6 +181,7 @@ module payload_splitter #(
             max_segment_payload_bytes_no_offset <= '0;
             segment_payload_bytes <= '0;
             bytes_sendable <= 0;
+            sent_all_payload_bytes <= '0;
         end else begin
             if(s_axis_tvalid && s_axis_tready) begin
                 is_new_input_packet <= s_axis_tlast;
@@ -188,6 +190,7 @@ module payload_splitter #(
                     quic_header_reg <= s_axis_tuser;
                     stream_header_reg <= s_axis_stream_header;
                     payload_bytes_left_to_send <= first_payload_bytes_left_to_send;
+                    sent_all_payload_bytes <= first_payload_bytes_left_to_send == 0;
                     payload_bytes_sent <= '0;
                     segment_no <= '0;
                     max_segment_payload_bytes <= first_segment_max_segment_payload_bytes;
@@ -209,7 +212,7 @@ module payload_splitter #(
             if((is_last_segment && m_axis_tvalid && m_axis_tready
             && m_axis_tlast)
             || (is_last_segment && !ready_for_input_packet &&
-                payload_bytes_left_to_send == 0)) begin
+                sent_all_payload_bytes)) begin
                 payload_buf <= '0;
                 ready_for_input_packet <= '1;
             end
@@ -227,6 +230,7 @@ module payload_splitter #(
                 bytes_sent_in_segment <= '0;
                 segment_no <= segment_no + 1;
                 payload_bytes_left_to_send <= next_payload_bytes_left_to_send;
+                sent_all_payload_bytes <= next_payload_bytes_left_to_send == 0;
                 payload_bytes_sent <= payload_bytes_sent + segment_payload_bytes;
             end else begin
                 payload_buf <= (payload_buf >> (take_from_output_buf ? C_AXIS_DATA_WIDTH : 0))
