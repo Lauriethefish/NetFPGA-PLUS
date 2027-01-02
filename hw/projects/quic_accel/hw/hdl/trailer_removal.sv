@@ -33,9 +33,10 @@ module trailer_removal
     input                                          m_axis_tready,
     output reg                                     m_axis_tlast
 );
-    // Needs to be large enough for 1500 MTU packets (TODO: increase this
+    // Needs to be large enough for 65536 MTU packets (TODO: increase this
     // when we need jumbo frames.)
-    localparam FIFO_DEPTH=32;
+    localparam MTU=65536;
+    localparam FIFO_DEPTH=MTU/(C_AXIS_DATA_WIDTH/8);
 
     wire [63:0] s_axis_tuser_length_updated = {s_axis_tuser[63:16], 16'(s_axis_tuser[15:0] - TRAILER_SIZE_BYTES)};
 
@@ -108,6 +109,9 @@ module trailer_removal
     wire trailer_fifo_rd_en = is_first_output_transfer
         && ~trailer_fifo_empty
         && packet_fifo_rd_en;
+
+    wire input_pipeline_enable = (s_axis_tready && s_axis_tvalid)
+        || tlast_buf_1;
     
 
     xpm_fifo_sync # (
@@ -156,7 +160,7 @@ module trailer_removal
        .sleep            (1'b0),
        .rst              (!axis_resetn),
        .wr_clk           (axis_aclk),
-       .wr_en            (trailer_data_valid),
+       .wr_en            (trailer_data_valid && input_pipeline_enable),
        .din              (trailer_data),
        .full             (),
        .prog_full        (),
@@ -207,8 +211,7 @@ module trailer_removal
                 bytes_left_current_packet <= bytes_left >= C_AXIS_DATA_WIDTH/8
                     ? bytes_left - C_AXIS_DATA_WIDTH/8 : 0;
             end
-            if((s_axis_tvalid && s_axis_tready)
-                || tlast_buf_1) begin
+            if(input_pipeline_enable) begin
 
                 // Move along the input buffer pipeline.
                 bytes_left_1 <= bytes_left;
