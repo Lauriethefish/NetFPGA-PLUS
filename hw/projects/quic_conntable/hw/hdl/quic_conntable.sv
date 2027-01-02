@@ -168,7 +168,7 @@ module quic_conntable
 
     // Register file for storing most recently received packet number.
 
-    localparam NUMBER_PKT_NUMS=32;
+    localparam NUMBER_PKT_NUMS=256;
 
     reg [NUMBER_PKT_NUMS-1:0][61:0] pktnum_storage;
     reg [CONN_SLOTID_SIZE-1:0] next_free_slotid;
