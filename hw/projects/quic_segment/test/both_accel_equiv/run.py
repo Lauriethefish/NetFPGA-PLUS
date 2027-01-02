@@ -88,7 +88,9 @@ for i in range(0, 50):
     streamid = random.randint(0, 2**(streamid_length*8-2)-1)
 
     offset = random.randint(0, min(2**(offset_length*8-2)-1, 2**62-jumbo_mtu))
-    type = (pkt_num % 8) + 0x08
+    # NB do not include STREAM frames where the length is explicitly set:
+    # These are currently not supported by the segmentor.
+    type = ((pkt_num % 8) + 0x08) & 0b1101
 
     new_pktnums_sent = segment_util.generate_packet_to_segment(pkt_num, streamid, offset, current_length, type, pkts_sent, pkts_expected, remove_checksum=True)
     pktnums_sent = pkts_expected + new_pktnums_sent

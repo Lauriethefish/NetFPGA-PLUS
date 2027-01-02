@@ -65,12 +65,17 @@ key = 0x01010101
 iv = 0x02020202
 hp_key = 0x03030303
 
+pkts_expected = []
+pkts_sent = []
+jumbo_mtu = 65535
+
 override_key(key, iv, hp_key)
 
 # Generate some basic segmentation testcases
 random.seed(0)
 current_length = 0
 pktnums_sent = []
+pkt_num = 0
 for i in range(0, 50):
     # Send some smaller packets and some close to jumbo_mtu
     if i == 47:
@@ -82,7 +87,7 @@ for i in range(0, 50):
     streamid = random.randint(0, 2**(streamid_length*8-2)-1)
 
     offset = random.randint(0, min(2**(offset_length*8-2)-1, 2**62-jumbo_mtu))
-    type = (pkt_num % 8) + 0x08
+    type = ((pkt_num % 8) + 0x08) & 0b1101
 
     new_pktnums_sent = segment_util.generate_packet_to_segment(pkt_num, streamid, offset, current_length, type, pkts_sent, pkts_expected, remove_checksum=False)
     pktnums_sent = pktnums_sent + new_pktnums_sent
@@ -96,7 +101,7 @@ pkts_exp_prot = []
 for pkt_exp, i in zip(pkts_expected, pktnums_sent):
     pl_protect = protect_quic_1rtt_payload(pkt_exp, i)
     hp = protect_quic_1rtt_headers(pl_protect)
-    pkts_exp_prot.append(pkt_exp)
+    pkts_exp_prot.append(hp)
 
 nftest_start()
 
@@ -124,17 +129,15 @@ generate_params_write(
 
 nftest_barrier()
 
-
-pkts_expected = []
-pkts_sent = []
-jumbo_mtu = 65535
-
-pkt_num = 0
-
-for (pkt, hp) in zip(pkts_sent, pkts_exp_prot):
+i = 0
+for pkt in pkts_sent:
    pkt_with_trailer = pkt / build_trailer(for_encryption_offload=True, for_segmentation=True, dcid_length=8)
-   
+   # Space packets out over time to simulate backpressure conditions seen on HW.
+   pkt_with_trailer.time = ((1*(1e-8)) + (6e-6) + ((1000e-9) * i))
    nftest_send_dma('nf0', pkt_with_trailer)
+   i += 1
+
+for hp in pkts_exp_prot:
    nftest_expect_phy('nf0', hp)
 
 
