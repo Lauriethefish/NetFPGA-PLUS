@@ -290,7 +290,7 @@ module nf_datapath #(
         .m_axis_phy_tlast     (m_axis_phy_tlast)
     );
 
-    wire [31:0] reg_read_values[21];
+    wire [31:0] reg_read_values[22];
 
     /// RX datapath:
     rx_datapath #(
@@ -358,11 +358,13 @@ module nf_datapath #(
 
     reg [31:0] num_packets_rx_raw;
     reg [31:0] num_packets_tx_raw;
+    reg [31:0] s_axis_dma_tready_count;
 
     always_ff @(posedge axis_aclk) begin
         if(!axis_resetn) begin
             num_packets_rx_raw <= 0;
             num_packets_tx_raw <= 0;
+            s_axis_dma_tready_count <= 0;
         end else begin
             if(s_axis_phy_tvalid_raw && s_axis_phy_tready_raw && s_axis_phy_tlast_raw) begin
                 num_packets_rx_raw <= num_packets_rx_raw + 1;
@@ -371,6 +373,10 @@ module nf_datapath #(
             if(m_axis_phy_tvalid_raw && m_axis_phy_tready_raw && m_axis_phy_tlast_raw) begin
                 num_packets_tx_raw <= num_packets_tx_raw + 1;
             end
+
+            if(s_axis_dma_tready) begin
+                s_axis_dma_tready_count <= s_axis_dma_tready_count + 1;
+            end
         end
     end
 
@@ -378,10 +384,11 @@ module nf_datapath #(
     assign reg_read_values[0] = 32'hffdafafa; // 0x0
     assign reg_read_values[1] = num_packets_tx_raw; // 0x4
     assign reg_read_values[2] = num_packets_rx_raw; // 0x8
+    assign reg_read_values[21] = s_axis_dma_tready_count;
 
     axil_register_bank 
     #(
-        .NUM_REGISTERS(21)
+        .NUM_REGISTERS(22)
     )
     axil_regs
     (
