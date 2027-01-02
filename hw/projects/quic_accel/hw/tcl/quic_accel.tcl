@@ -44,7 +44,7 @@ set_param board.repoPaths $::env(BOARD_FILE_PATH)
 #####################################
 set datapath_width_bit    512
 set datapath_width_byte   [expr {${datapath_width_bit}/8}]
-set datapath_freq_mhz     250
+set datapath_freq_mhz     200
 #####################################
 # Project Settings
 #####################################
@@ -150,7 +150,7 @@ reset_target all [get_ips quic_header_protect_ip]
 generate_target all [get_ips quic_header_protect_ip]
 
 create_ip -name xilinx_shell -vendor xilinx -library xilinx -module_name xilinx_shell_ip
-set_property CONFIG.MAX_PKT_LEN 1518 [get_ips xilinx_shell_ip]
+set_property CONFIG.MAX_PKT_LEN 9600 [get_ips xilinx_shell_ip]
 set_property CONFIG.NUM_QUEUE 2048 [get_ips xilinx_shell_ip]
 set_property CONFIG.NUM_PHYS_FUNC 2 [get_ips xilinx_shell_ip]
 set_property CONFIG.NUM_CMAC_PORT 2 [get_ips xilinx_shell_ip]
